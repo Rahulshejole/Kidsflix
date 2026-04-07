@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: kidsflix-backend
+    runtime: node
+    region: oregon
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 5000
+      - key: FRONTEND_URL
+        value: https://your-frontend-domain.vercel.app
+        sync: false
+      - key: VITE_TMDB_API_KEY
+        fromDatabase: true
+      - key: VITE_FIREBASE_PROJECT_ID
+        fromDatabase: true
+      - key: FIREBASE_SERVICE_ACCOUNT_KEY
+        fromDatabase: true
+    autoDeploy: false
