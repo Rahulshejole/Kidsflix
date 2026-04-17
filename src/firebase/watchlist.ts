@@ -1,168 +1,116 @@
-import {
-  collection,
-  doc,
-  setDoc,
-  getDoc,
-  updateDoc,
-  arrayUnion,
-  arrayRemove,
-  CollectionReference,
-  DocumentReference,
-} from 'firebase/firestore';
-import { db } from './config';
-import { User } from 'firebase/auth';
+const STORAGE_KEY = "kidsflix_watchlist";
+const WATCHLIST_UPDATED_EVENT = "watchlist-updated";
 
-/**
- * Firestore Watchlist Management
- * Stores and retrieves user watchlist from Firestore
- */
+const canUseStorage = () =>
+  typeof window !== "undefined" && typeof window.localStorage !== "undefined";
 
-interface WatchlistItem {
-  movieId: number;
-  title: string;
-  poster: string;
-  addedAt: string;
-}
-
-interface UserWatchlist {
-  userId: string;
-  movies: WatchlistItem[];
-  updatedAt: string;
-}
-
-/**
- * Initialize watchlist document for user if it doesn't exist
- */
-export const initializeUserWatchlist = async (user: User): Promise<void> => {
-  if (!user) return;
-
-  const watchlistRef: DocumentReference = doc(db, 'watchlists', user.uid);
-  const watchlistDoc = await getDoc(watchlistRef);
-
-  if (!watchlistDoc.exists()) {
-    await setDoc(watchlistRef, {
-      userId: user.uid,
-      movies: [],
-      updatedAt: new Date().toISOString(),
-    });
+const emitWatchlistUpdate = () => {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(WATCHLIST_UPDATED_EVENT));
   }
 };
 
-/**
- * Get user's watchlist from Firestore
- */
-export const getUserWatchlist = async (user: User | null): Promise<WatchlistItem[]> => {
-  if (!user) return [];
+const extractMovieId = (value: unknown): number | null => {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  if (value && typeof value === "object") {
+    const record = value as { movieId?: unknown; id?: unknown };
+    return extractMovieId(record.movieId ?? record.id);
+  }
+
+  return null;
+};
+
+const normalizeStoredValue = (value: unknown): number[] => {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => extractMovieId(item))
+      .filter((item): item is number => item !== null);
+  }
+
+  if (value && typeof value === "object") {
+    const record = value as { movies?: unknown };
+    if (Array.isArray(record.movies)) {
+      return record.movies
+        .map((item) => extractMovieId(item))
+        .filter((item): item is number => item !== null);
+    }
+  }
+
+  return [];
+};
+
+const readWatchlist = (): number[] => {
+  if (!canUseStorage()) return [];
 
   try {
-    const watchlistRef: DocumentReference = doc(db, 'watchlists', user.uid);
-    const watchlistDoc = await getDoc(watchlistRef);
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
 
-    if (watchlistDoc.exists()) {
-      const data = watchlistDoc.data() as UserWatchlist;
-      return data.movies || [];
-    }
-    return [];
+    const parsed = JSON.parse(raw);
+    return Array.from(new Set(normalizeStoredValue(parsed)));
   } catch (error) {
-    console.error('Error fetching watchlist:', error);
+    console.error("Error reading watchlist:", error);
     return [];
   }
 };
 
-/**
- * Add movie to user's watchlist
- */
-export const addMovieToWatchlist = async (
-  user: User | null,
-  movieId: number,
-  title: string,
-  poster: string
-): Promise<void> => {
-  if (!user) throw new Error('User not authenticated');
+const writeWatchlist = (ids: number[]) => {
+  if (!canUseStorage()) return;
 
   try {
-    const watchlistRef: DocumentReference = doc(db, 'watchlists', user.uid);
-
-    const newItem: WatchlistItem = {
-      movieId,
-      title,
-      poster,
-      addedAt: new Date().toISOString(),
-    };
-
-    await updateDoc(watchlistRef, {
-      movies: arrayUnion(newItem),
-      updatedAt: new Date().toISOString(),
-    });
+    const uniqueIds = Array.from(
+      new Set(ids.filter((id) => Number.isFinite(id)))
+    );
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(uniqueIds));
+    emitWatchlistUpdate();
   } catch (error) {
-    console.error('Error adding to watchlist:', error);
-    throw new Error('Failed to add movie to watchlist');
+    console.error("Error writing watchlist:", error);
   }
 };
 
-/**
- * Remove movie from user's watchlist
- */
-export const removeMovieFromWatchlist = async (
-  user: User | null,
-  movieId: number
-): Promise<void> => {
-  if (!user) throw new Error('User not authenticated');
+export const getWatchlist = (): number[] => readWatchlist();
 
-  try {
-    const watchlistRef: DocumentReference = doc(db, 'watchlists', user.uid);
-    const watchlistDoc = await getDoc(watchlistRef);
+export const isInWatchlist = (movieId: number): boolean => {
+  return readWatchlist().includes(movieId);
+};
 
-    if (watchlistDoc.exists()) {
-      const data = watchlistDoc.data() as UserWatchlist;
-      const itemToRemove = data.movies.find((item) => item.movieId === movieId);
-
-      if (itemToRemove) {
-        await updateDoc(watchlistRef, {
-          movies: arrayRemove(itemToRemove),
-          updatedAt: new Date().toISOString(),
-        });
-      }
-    }
-  } catch (error) {
-    console.error('Error removing from watchlist:', error);
-    throw new Error('Failed to remove movie from watchlist');
+export const addToWatchlist = (movieId: number): void => {
+  const watchlist = readWatchlist();
+  if (!watchlist.includes(movieId)) {
+    writeWatchlist([...watchlist, movieId]);
   }
 };
 
-/**
- * Check if movie is in user's watchlist
- */
-export const isMovieInWatchlist = async (
-  user: User | null,
-  movieId: number
-): Promise<boolean> => {
-  if (!user) return false;
+export const removeFromWatchlist = (movieId: number): void => {
+  const watchlist = readWatchlist().filter((id) => id !== movieId);
+  writeWatchlist(watchlist);
+};
 
-  try {
-    const watchlist = await getUserWatchlist(user);
-    return watchlist.some((item) => item.movieId === movieId);
-  } catch (error) {
-    console.error('Error checking watchlist:', error);
+export const toggleWatchlist = (movieId: number): boolean => {
+  const watchlist = readWatchlist();
+  const exists = watchlist.includes(movieId);
+
+  if (exists) {
+    writeWatchlist(watchlist.filter((id) => id !== movieId));
     return false;
   }
+
+  writeWatchlist([...watchlist, movieId]);
+  return true;
 };
 
-/**
- * Clear user's entire watchlist
- */
-export const clearUserWatchlist = async (user: User | null): Promise<void> => {
-  if (!user) throw new Error('User not authenticated');
+export const clearWatchlist = (): void => {
+  writeWatchlist([]);
+};
 
-  try {
-    const watchlistRef: DocumentReference = doc(db, 'watchlists', user.uid);
-    await setDoc(watchlistRef, {
-      userId: user.uid,
-      movies: [],
-      updatedAt: new Date().toISOString(),
-    });
-  } catch (error) {
-    console.error('Error clearing watchlist:', error);
-    throw new Error('Failed to clear watchlist');
-  }
+export const initializeUserWatchlist = async (): Promise<void> => {
+  return;
 };

@@ -1,130 +1,149 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Trash2, Bookmark } from "lucide-react";
+import { ArrowLeft, Trash2, Star } from "lucide-react";
+
 import Navbar from "@/components/Navbar";
-import MovieCard from "@/components/MovieCard";
-import { getWatchlist, removeFromWatchlist } from "@/lib/utils";
-import { getMoviesByIds } from "@/api/tmdb";
+import { useApp } from "@/context/AppContext";
+import { getMoviesByIds, type TmdbMovie } from "@/api/tmdb";
 
 const Watchlist = () => {
-  const [movies, setMovies] = useState<any[]>([]);
+  const { watchlist, toggleWatchlist } = useApp();
+  const [movies, setMovies] = useState<TmdbMovie[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const fetchWatchlistMovies = async () => {
+    let cancelled = false;
+
+    const loadWatchlist = async () => {
+      if (watchlist.length === 0) {
+        setMovies([]);
+        setError(null);
+        setLoading(false);
+        return;
+      }
+
       try {
         setLoading(true);
-        const movieIds = getWatchlist();
-        
-        if (movieIds.length === 0) {
-          setMovies([]);
-          return;
-        }
+        setError(null);
 
-        const moviesData = await getMoviesByIds(movieIds);
-        setMovies(moviesData);
-      } catch (error) {
-        console.error("Error fetching watchlist movies:", error);
+        const data = await getMoviesByIds(watchlist.map(String));
+        if (!cancelled) {
+          setMovies(data);
+        }
+      } catch (err) {
+        console.error("Error loading watchlist:", err);
+        if (!cancelled) {
+          setMovies([]);
+          setError("Failed to load your watchlist.");
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
-    fetchWatchlistMovies();
-  }, []);
+    void loadWatchlist();
 
-  const handleRemoveFromWatchlist = (movieId: number) => {
-    removeFromWatchlist(movieId);
-    setMovies(movies.filter((m) => m.id !== movieId));
+    return () => {
+      cancelled = true;
+    };
+  }, [watchlist]);
+
+  const handleRemove = (movieId: number) => {
+    toggleWatchlist(movieId);
+    setMovies((prev) => prev.filter((movie) => movie.id !== movieId));
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
+    <div className="min-h-screen bg-slate-950 text-white">
       <Navbar />
 
-      <div className="max-w-7xl mx-auto px-4 py-12">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6 mb-12">
-          <div>
-            <Link
-              to="/"
-              className="inline-flex items-center gap-2 text-blue-400 hover:text-blue-300 transition mb-4"
-            >
-              <ArrowLeft size={20} />
-              Back to Home
-            </Link>
-            <h1 className="text-4xl md:text-5xl font-black text-white flex items-center gap-3">
-              <Bookmark className="text-blue-500 fill-blue-500" size={40} />
-              My Watchlist
-            </h1>
-            <p className="text-slate-400 mt-2">
-              Your collection of favorite family movies
-            </p>
-          </div>
+      <main className="mx-auto max-w-7xl px-4 py-8 md:px-6">
+        <Link
+          to="/"
+          className="mb-6 inline-flex items-center gap-2 text-sm text-blue-400 hover:text-blue-300"
+        >
+          <ArrowLeft size={18} />
+          Back to home
+        </Link>
 
-          {/* Movie Count Badge */}
-          <div className="bg-gradient-to-r from-blue-600 to-indigo-600 rounded-2xl p-6 text-white text-center md:text-right">
-            <p className="text-4xl font-black">{movies.length}</p>
-            <p className="text-sm text-blue-100 mt-1">
-              {movies.length === 1 ? "Movie" : "Movies"}
-            </p>
-          </div>
+        <div className="mb-8">
+          <h1 className="text-4xl font-black">My Watchlist</h1>
+          <p className="mt-2 text-slate-400">
+            {watchlist.length > 0
+              ? `${watchlist.length} saved movie${watchlist.length === 1 ? "" : "s"}`
+              : "Movies you save will appear here."}
+          </p>
         </div>
 
-        {/* Content */}
         {loading ? (
-          <div className="flex items-center justify-center h-64">
-            <div className="text-center">
-              <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500 mx-auto mb-4"></div>
-              <p className="text-slate-300">Loading your watchlist...</p>
-            </div>
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4 lg:grid-cols-5">
+            {Array.from({ length: 10 }).map((_, index) => (
+              <div
+                key={index}
+                className="aspect-[2/3] animate-pulse rounded-2xl bg-slate-800"
+              />
+            ))}
           </div>
-        ) : movies.length > 0 ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+        ) : error ? (
+          <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-6 text-red-200">
+            {error}
+          </div>
+        ) : movies.length === 0 ? (
+          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-8 text-center">
+            <p className="text-lg font-semibold text-white">Your watchlist is empty.</p>
+            <p className="mt-2 text-slate-400">
+              Add movies from the details page to see them here.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {movies.map((movie) => (
-              <div key={movie.id} className="group relative">
-                {/* Movie Card */}
-                <MovieCard
-                  movie={{
-                    id: movie.id,
-                    title: movie.title,
-                    poster_path: movie.poster_path,
-                    vote_average: movie.vote_average,
-                  }}
-                />
-
-                {/* Remove Button (Visible on Hover) */}
-                <button
-                  onClick={() => handleRemoveFromWatchlist(movie.id)}
-                  className="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/60 transition-colors rounded-2xl opacity-0 group-hover:opacity-100 cursor-pointer"
-                  title="Remove from watchlist"
-                >
-                  <div className="flex flex-col items-center gap-2">
-                    <Trash2 className="h-6 w-6 text-red-400" />
-                    <span className="text-xs font-bold text-white">Remove</span>
+              <div
+                key={movie.id}
+                className="group relative overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-lg"
+              >
+                <Link to={`/movie/${movie.id}`} className="block">
+                  <div className="aspect-[2/3] overflow-hidden bg-slate-800">
+                    {movie.poster_path ? (
+                      <img
+                        src={`https://image.tmdb.org/t/p/w500${movie.poster_path}`}
+                        alt={movie.title}
+                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="flex h-full items-center justify-center text-slate-400">
+                        No poster
+                      </div>
+                    )}
                   </div>
+
+                  <div className="space-y-2 p-3">
+                    <h2 className="line-clamp-2 text-sm font-bold text-white">
+                      {movie.title}
+                    </h2>
+
+                    <div className="flex items-center gap-1 text-xs text-slate-400">
+                      <Star className="h-3.5 w-3.5 fill-yellow-400 text-yellow-400" />
+                      <span>{Number(movie.vote_average ?? 0).toFixed(1)}</span>
+                    </div>
+                  </div>
+                </Link>
+
+                <button
+                  onClick={() => handleRemove(movie.id)}
+                  className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-black/60 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur transition-colors hover:bg-red-600"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Remove
                 </button>
               </div>
             ))}
           </div>
-        ) : (
-          <div className="flex flex-col items-center justify-center h-96">
-            <Bookmark className="h-20 w-20 text-slate-700 mb-4" />
-            <h2 className="text-2xl font-bold text-white mb-2">
-              Your watchlist is empty
-            </h2>
-            <p className="text-slate-400 mb-6 text-center max-w-md">
-              Start adding your favorite kids movies to your watchlist to keep track of what you want to watch!
-            </p>
-            <Link
-              to="/"
-              className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors"
-            >
-              Explore Movies
-            </Link>
-          </div>
         )}
-      </div>
+      </main>
     </div>
   );
 };

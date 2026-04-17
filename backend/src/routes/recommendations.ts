@@ -1,121 +1,148 @@
-import { Router, Request, Response, NextFunction } from 'express';
-import { tmdbService } from '../services/tmdb';
-import { recommendationEngine } from '../services/recommendations';
-import { cacheService, CACHE_KEYS } from '../services/cache';
+import { Router, Request, Response, NextFunction } from "express";
+import {
+  tmdbService,
+  type TMDBMovie,
+  type TMDBMovieDetail,
+} from "../services/tmdb";
+import { recommendationEngine } from "../services/recommendations";
 
 const router = Router();
 
-/**
- * Get AI recommendations based on watchlist
- * POST /api/recommendations/personalized
- * Body: { watchlistIds: [1, 2, 3], availableMovieIds: [4, 5, 6, ...], count: 10 }
- */
-router.post('/personalized', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { watchlistIds = [], availableMovieIds = [], count = 10 } = req.body;
+const fulfilledValues = <T>(results: PromiseSettledResult<T>[]) =>
+  results
+    .filter((result): result is PromiseFulfilledResult<T> => result.status === "fulfilled")
+    .map((result) => result.value);
 
-    if (!Array.isArray(watchlistIds) || !Array.isArray(availableMovieIds)) {
-      return res
-        .status(400)
-        .json({ error: 'watchlistIds and availableMovieIds must be arrays' });
+router.post(
+  "/personalized",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const watchlistIds = Array.isArray(req.body.watchlistIds)
+        ? req.body.watchlistIds
+        : [];
+      const availableMovieIds = Array.isArray(req.body.availableMovieIds)
+        ? req.body.availableMovieIds
+        : [];
+      const count = Math.max(1, Number(req.body.count) || 10);
+
+      const watchlistFetch = await Promise.allSettled(
+        watchlistIds.slice(0, 10).map((id: number) => tmdbService.getMovieDetails(Number(id)))
+      );
+      const availableFetch = await Promise.allSettled(
+        availableMovieIds
+          .slice(0, 50)
+          .map((id: number) => tmdbService.getMovieDetails(Number(id)))
+      );
+
+      const watchlistMovies = fulfilledValues(watchlistFetch).filter(
+        (movie): movie is TMDBMovieDetail => Boolean(movie && movie.id)
+      );
+
+      const availableMovies = fulfilledValues(availableFetch).filter(
+        (movie): movie is TMDBMovie => Boolean(movie && movie.id)
+      );
+
+      const recommendations = recommendationEngine.recommend(
+        availableMovies,
+        watchlistMovies,
+        count
+      );
+
+      res.json({
+        recommendations,
+        meta: {
+          watchlistSize: watchlistIds.length,
+          candidateCount: availableMovieIds.length,
+          recommendationCount: recommendations.length,
+        },
+      });
+    } catch (error) {
+      next(error);
     }
-
-    // Fetch movie details
-    const watchlistMovies = await Promise.all(
-      watchlistIds.slice(0, 10).map((id: number) => tmdbService.getMovieDetails(id))
-    );
-
-    const availableMovies = await Promise.all(
-      availableMovieIds.slice(0, 50).map((id: number) => tmdbService.getMovieDetails(id))
-    );
-
-    // Generate recommendations
-    const recommendations = recommendationEngine.recommend(
-      availableMovies,
-      watchlistMovies,
-      count
-    );
-
-    res.json({
-      recommendations,
-      meta: {
-        watchlistSize: watchlistIds.length,
-        candidateCount: availableMovieIds.length,
-        recommendationCount: recommendations.length,
-      },
-    });
-  } catch (error) {
-    next(error);
   }
-});
+);
 
-/**
- * Get similar movies (similar to a specific movie)
- * GET /api/recommendations/similar/:movieId?count=6
- */
-router.get('/similar/:movieId', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const movieId = parseInt(req.params.movieId);
-    const count = parseInt(req.query.count as string) || 6;
+router.get(
+  "/similar/:movieId",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const movieId = Number(req.params.movieId);
+      const count = Math.max(1, Number(req.query.count) || 6);
 
-    if (!movieId) {
-      return res.status(400).json({ error: 'Invalid movie ID' });
+      if (!Number.isFinite(movieId) || movieId <= 0) {
+        return res.status(400).json({ error: "Invalid movie ID" });
+      }
+
+      const movie = await tmdbService.getMovieDetails(movieId);
+      if (!movie || !movie.id) {
+        return res.status(404).json({ error: "Movie not found" });
+      }
+
+      const similars = await tmdbService.getRecommendations(movieId);
+      const scoredSimilar = recommendationEngine.findSimilar(
+        movie,
+        similars.results ?? [],
+        count
+      );
+
+      res.json({
+        baseMovie: {
+          id: movie.id,
+          title: movie.title,
+        },
+        similar: scoredSimilar,
+      });
+    } catch (error) {
+      next(error);
     }
-
-    // Get the movie
-    const movie = await tmdbService.getMovieDetails(movieId);
-
-    // Get similar movies from TMDB
-    const similars = await tmdbService.getRecommendations(movieId);
-
-    // Apply recommendation engine scoring
-    const scoredSimilar = recommendationEngine.findSimilar(
-      movie,
-      similars.results,
-      count
-    );
-
-    res.json({
-      baseMovie: {
-        id: movie.id,
-        title: movie.title,
-      },
-      similar: scoredSimilar,
-    });
-  } catch (error) {
-    next(error);
   }
-});
+);
 
-/**
- * Batch recommendations
- * GET /api/recommendations/batch?ids=1,2,3&count=5
- */
-router.get('/batch', async (req: Request, res: Response, next: NextFunction) => {
+router.get("/batch", async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const ids = (req.query.ids as string)?.split(',').map((id) => parseInt(id)) || [];
-    const count = parseInt(req.query.count as string) || 5;
+    const ids = typeof req.query.ids === "string" ? req.query.ids : "";
+    const count = Math.max(1, Number(req.query.count) || 5);
 
-    if (ids.length === 0) {
-      return res.status(400).json({ error: 'At least one movie ID is required' });
+    const movieIds = ids
+      .split(",")
+      .map((id) => Number(id.trim()))
+      .filter((id) => Number.isFinite(id) && id > 0);
+
+    if (movieIds.length === 0) {
+      return res.status(400).json({ error: "At least one movie ID is required" });
     }
 
     const recommendations = await Promise.all(
-      ids.map(async (movieId) => {
-        const movie = await tmdbService.getMovieDetails(movieId);
-        const similars = await tmdbService.getRecommendations(movieId);
+      movieIds.map(async (movieId) => {
+        try {
+          const movie = await tmdbService.getMovieDetails(movieId);
+          if (!movie || !movie.id) {
+            return {
+              movieId,
+              title: "Unknown",
+              recommendations: [],
+            };
+          }
 
-        const scoredSimilar = recommendationEngine.findSimilar(
-          movie,
-          similars.results,
-          count
-        );
+          const similars = await tmdbService.getRecommendations(movieId);
+          const scoredSimilar = recommendationEngine.findSimilar(
+            movie,
+            similars.results ?? [],
+            count
+          );
 
-        return {
-          movieId,
-          title: movie.title,
-          recommendations: scoredSimilar,
-        };
+          return {
+            movieId,
+            title: movie.title,
+            recommendations: scoredSimilar,
+          };
+        } catch (error) {
+          return {
+            movieId,
+            title: "Unknown",
+            recommendations: [],
+          };
+        }
       })
     );
 

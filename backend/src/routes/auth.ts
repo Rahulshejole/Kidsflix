@@ -1,40 +1,57 @@
-import { Router, Request, Response, NextFunction } from 'express';
-import * as admin from 'firebase-admin';
+import { Router, Request, Response, NextFunction } from "express";
+import * as admin from "firebase-admin";
 
 const router = Router();
+let adminReady = admin.apps.length > 0;
 
 const initializeFirebaseAdmin = () => {
-  if (!admin.apps.length && process.env.FIREBASE_SERVICE_ACCOUNT_KEY) {
-    try {
-      const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_KEY);
-      admin.initializeApp({
-        credential: admin.credential.cert(serviceAccount),
-        projectId: process.env.FIREBASE_PROJECT_ID,
-      });
-    } catch (error) {
-      console.warn('Firebase Admin initialization skipped or failed:', error);
-    }
-  } else {
-    console.warn('Firebase Admin initialization skipped: FIREBASE_SERVICE_ACCOUNT_KEY is missing');
+  if (admin.apps.length > 0) {
+    adminReady = true;
+    return;
+  }
+
+  if (!process.env.FIREBASE_SERVICE_ACCOUNT_KEY) {
+    console.warn(
+      "Firebase Admin initialization skipped: FIREBASE_SERVICE_ACCOUNT_KEY is missing"
+    );
+    adminReady = false;
+    return;
+  }
+
+  try {
+    const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_KEY);
+    admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+      projectId: process.env.FIREBASE_PROJECT_ID,
+    });
+    adminReady = true;
+  } catch (error) {
+    adminReady = false;
+    console.warn("Firebase Admin initialization skipped or failed:", error);
   }
 };
 
 initializeFirebaseAdmin();
 
-/**
- * Verify Firebase ID token
- * POST /api/auth/verify-token
- * Body: { idToken: "..." }
- */
-router.post('/verify-token', async (req: Request, res: Response, next: NextFunction) => {
+const ensureAdminReady = (res: Response) => {
+  if (adminReady) return true;
+
+  res.status(503).json({
+    error: "Firebase Admin is not configured on this server",
+  });
+  return false;
+};
+
+router.post("/verify-token", async (req: Request, res: Response, next: NextFunction) => {
   try {
+    if (!ensureAdminReady(res)) return;
+
     const { idToken } = req.body;
 
     if (!idToken) {
-      return res.status(400).json({ error: 'ID token is required' });
+      return res.status(400).json({ error: "ID token is required" });
     }
 
-    // Verify token with Firebase Admin
     const decodedToken = await admin.auth().verifyIdToken(idToken);
 
     res.json({
@@ -44,26 +61,26 @@ router.post('/verify-token', async (req: Request, res: Response, next: NextFunct
       name: decodedToken.name,
     });
   } catch (error: any) {
+    if (error?.code === "auth/argument-error" || error?.code === "auth/id-token-expired") {
+      return res.status(401).json({ error: "Invalid or expired token" });
+    }
+
     next(error);
   }
 });
 
-/**
- * Get user profile
- * GET /api/auth/profile
- * Headers: { Authorization: "Bearer <idToken>" }
- */
-router.get('/profile', async (req: Request, res: Response, next: NextFunction) => {
+router.get("/profile", async (req: Request, res: Response, next: NextFunction) => {
   try {
+    if (!ensureAdminReady(res)) return;
+
     const authHeader = req.headers.authorization;
 
-    if (!authHeader?.startsWith('Bearer ')) {
-      return res.status(401).json({ error: 'Missing or invalid authorization header' });
+    if (!authHeader?.startsWith("Bearer ")) {
+      return res.status(401).json({ error: "Missing or invalid authorization header" });
     }
 
     const idToken = authHeader.substring(7);
     const decodedToken = await admin.auth().verifyIdToken(idToken);
-
     const user = await admin.auth().getUser(decodedToken.uid);
 
     res.json({
@@ -74,34 +91,47 @@ router.get('/profile', async (req: Request, res: Response, next: NextFunction) =
       createdAt: user.metadata.creationTime,
     });
   } catch (error: any) {
+    if (error?.code === "auth/argument-error" || error?.code === "auth/id-token-expired") {
+      return res.status(401).json({ error: "Invalid or expired token" });
+    }
+
     next(error);
   }
 });
 
-/**
- * Update user profile
- * PUT /api/auth/profile
- * Headers: { Authorization: "Bearer <idToken>" }
- * Body: { displayName: "...", photoURL: "..." }
- */
-router.put('/profile', async (req: Request, res: Response, next: NextFunction) => {
+router.put("/profile", async (req: Request, res: Response, next: NextFunction) => {
   try {
+    if (!ensureAdminReady(res)) return;
+
     const authHeader = req.headers.authorization;
 
-    if (!authHeader?.startsWith('Bearer ')) {
-      return res.status(401).json({ error: 'Missing or invalid authorization header' });
+    if (!authHeader?.startsWith("Bearer ")) {
+      return res.status(401).json({ error: "Missing or invalid authorization header" });
     }
 
     const idToken = authHeader.substring(7);
     const decodedToken = await admin.auth().verifyIdToken(idToken);
 
-    const { displayName, photoURL } = req.body;
+    const { displayName, photoURL } = req.body as {
+      displayName?: string;
+      photoURL?: string;
+    };
 
-    await admin.auth().updateUser(decodedToken.uid, {
-      displayName,
-      photoURL,
-    });
+    const updates: admin.UpdateRequest = {};
 
+    if (typeof displayName === "string") {
+      updates.displayName = displayName;
+    }
+
+    if (typeof photoURL === "string") {
+      updates.photoURL = photoURL;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ error: "No profile fields provided" });
+    }
+
+    await admin.auth().updateUser(decodedToken.uid, updates);
     const updatedUser = await admin.auth().getUser(decodedToken.uid);
 
     res.json({
@@ -111,6 +141,10 @@ router.put('/profile', async (req: Request, res: Response, next: NextFunction) =
       photoURL: updatedUser.photoURL,
     });
   } catch (error: any) {
+    if (error?.code === "auth/argument-error" || error?.code === "auth/id-token-expired") {
+      return res.status(401).json({ error: "Invalid or expired token" });
+    }
+
     next(error);
   }
 });

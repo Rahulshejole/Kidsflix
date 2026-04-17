@@ -1,17 +1,28 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Shield, ShieldCheck, Menu, X, Bookmark, LogOut, User } from "lucide-react";
+import {
+  Shield,
+  ShieldCheck,
+  Menu,
+  X,
+  Bookmark,
+  LogOut,
+  Loader2,
+} from "lucide-react";
+
 import { useApp } from "@/context/AppContext";
-import { getWatchlist } from "@/lib/utils";
 import { useAuth } from "@/firebase/AuthContext";
 import LiveSearchDropdown from "./LiveSearchDropdown";
+
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
+
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,165 +32,174 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 const Navbar = () => {
-  const { parentMode, setParentMode } = useApp();
-  const { user, logout } = useAuth();
+  const { parentMode, setParentMode, watchlist } = useApp();
+  const { user, logout, loading } = useAuth();
+
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [watchlistCount, setWatchlistCount] = useState(0);
+  const [signingOut, setSigningOut] = useState(false);
 
-  // Update watchlist count
-  useEffect(() => {
-    setWatchlistCount(getWatchlist().length);
-
-    // Listen for watchlist changes
-    const handleStorageChange = () => {
-      setWatchlistCount(getWatchlist().length);
-    };
-
-    window.addEventListener("storage", handleStorageChange);
-    return () => window.removeEventListener("storage", handleStorageChange);
-  }, []);
+  const displayName =
+    user?.displayName?.trim() || user?.email?.split("@")[0] || "Account";
 
   const handleLogout = async () => {
     try {
+      setSigningOut(true);
       await logout();
       navigate("/auth");
     } catch (error) {
       console.error("Logout error:", error);
+    } finally {
+      setSigningOut(false);
     }
   };
 
   return (
-    <nav className="sticky top-0 z-50 bg-slate-900/80 backdrop-blur-lg border-b border-slate-800 shadow-lg">
+    <nav className="sticky top-0 z-50 border-b border-slate-800 bg-slate-950/85 backdrop-blur-lg">
       <div className="container mx-auto px-4 py-3">
-        {/* Desktop Layout */}
         <div className="flex items-center justify-between gap-4">
-          {/* Logo */}
-          <Link to="/" className="flex items-center gap-2 shrink-0 hover:opacity-80 transition-opacity">
-            <span className="text-2xl font-black bg-gradient-to-r from-blue-500 to-purple-600 bg-clip-text text-transparent">
-              🍿 KidsFlix
-            </span>
+          <Link to="/" className="text-xl font-bold text-white">
+            🍿 KidsFlix
           </Link>
 
-          {/* Desktop Search */}
-          <div className="hidden md:block flex-1 max-w-lg">
+          <div className="hidden flex-1 max-w-2xl md:block">
             <LiveSearchDropdown />
           </div>
 
-          {/* Right Controls */}
-          <div className="flex items-center gap-3">
-            {/* Watchlist Button */}
+          <div className="flex items-center gap-2 sm:gap-3">
             <Tooltip>
               <TooltipTrigger asChild>
                 <Link
                   to="/watchlist"
-                  className="relative p-2 rounded-lg hover:bg-slate-800 transition-colors"
+                  className="relative rounded-full p-2 transition hover:bg-slate-800"
                 >
-                  <Bookmark className="h-5 w-5 text-slate-300 hover:text-blue-400 transition-colors" />
-                  {watchlistCount > 0 && (
-                    <span className="absolute -top-2 -right-2 bg-red-600 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
-                      {watchlistCount > 9 ? "9+" : watchlistCount}
+                  <Bookmark className="h-5 w-5 text-white" />
+                  {watchlist.length > 0 ? (
+                    <span className="absolute -top-1 -right-1 rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                      {watchlist.length}
                     </span>
-                  )}
+                  ) : null}
                 </Link>
               </TooltipTrigger>
-              <TooltipContent>
-                {watchlistCount > 0
-                  ? `${watchlistCount} movie${watchlistCount !== 1 ? "s" : ""} in watchlist`
-                  : "Empty watchlist"}
-              </TooltipContent>
+              <TooltipContent>Watchlist</TooltipContent>
             </Tooltip>
 
-            {/* Parent Mode Toggle */}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div className="flex items-center gap-2 bg-slate-800 rounded-lg px-3 py-2">
-                  {parentMode ? (
-                    <ShieldCheck className="h-4 w-4 text-green-400" />
-                  ) : (
-                    <Shield className="h-4 w-4 text-slate-400" />
-                  )}
-                  <span className="hidden sm:inline text-xs font-semibold text-slate-300">
-                    Parent
-                  </span>
-                  <Switch
-                    checked={parentMode}
-                    onCheckedChange={setParentMode}
-                    className="scale-90"
-                  />
-                </div>
-              </TooltipTrigger>
-              <TooltipContent>
-                {parentMode
-                  ? "Parent Mode: Showing safe, educational content only"
-                  : "Enable Parent Mode for curated safe content"}
-              </TooltipContent>
-            </Tooltip>
+            <div className="hidden items-center gap-2 rounded-full border border-slate-800 bg-slate-900 px-3 py-2 md:flex">
+              {parentMode ? (
+                <ShieldCheck className="text-green-400" size={16} />
+              ) : (
+                <Shield className="text-slate-400" size={16} />
+              )}
+              <Switch checked={parentMode} onCheckedChange={setParentMode} />
+            </div>
 
-            {/* User Menu or Auth Button */}
-            {user ? (
+            {loading ? (
+              <Button
+                variant="ghost"
+                className="hidden text-slate-300 hover:bg-slate-800 hover:text-white sm:inline-flex"
+                disabled
+              >
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Loading
+              </Button>
+            ) : user ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="ghost"
-                    className="h-10 w-10 rounded-lg p-0 bg-slate-800 hover:bg-slate-700"
+                    className="hidden text-white hover:bg-slate-800 sm:inline-flex"
                   >
-                    <div className="w-full h-full flex items-center justify-center rounded-lg bg-gradient-to-br from-blue-500 to-purple-600 text-white font-bold">
-                      {user.displayName?.charAt(0) || user.email?.charAt(0) || "U"}
-                    </div>
+                    {displayName}
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56 bg-slate-800 border-slate-700">
-                  <div className="px-2 py-1.5 text-sm">
-                    <p className="font-semibold text-white">{user.displayName}</p>
-                    <p className="text-xs text-slate-400">{user.email}</p>
-                  </div>
-                  <DropdownMenuSeparator className="bg-slate-700" />
-                  <DropdownMenuItem
-                    onClick={() => navigate("/account")}
-                    className="text-slate-300 hover:text-white hover:bg-slate-700"
-                  >
-                    <User className="mr-2 h-4 w-4" />
-                    Account Settings
+
+                <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuItem onClick={() => navigate("/watchlist")}>
+                    Watchlist
                   </DropdownMenuItem>
-                  <DropdownMenuSeparator className="bg-slate-700" />
+
+                  <DropdownMenuSeparator />
+
                   <DropdownMenuItem
                     onClick={handleLogout}
-                    className="text-red-400 hover:text-red-300 hover:bg-slate-700"
+                    disabled={signingOut}
                   >
-                    <LogOut className="mr-2 h-4 w-4" />
-                    Logout
+                    {signingOut ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Signing out...
+                      </>
+                    ) : (
+                      <>
+                        <LogOut size={16} className="mr-2" /> Logout
+                      </>
+                    )}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : (
-              <Link to="/auth">
-                <Button className="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white">
-                  Sign In
-                </Button>
+              <Link to="/auth" className="hidden sm:inline-flex">
+                <Button>Login</Button>
               </Link>
             )}
 
-            {/* Mobile Menu Button */}
             <button
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 rounded-lg hover:bg-slate-800 transition-colors"
+              onClick={() => setMobileMenuOpen((value) => !value)}
+              className="rounded-full p-2 text-white transition hover:bg-slate-800 md:hidden"
+              aria-label="Toggle menu"
             >
-              {mobileMenuOpen ? (
-                <X className="h-5 w-5" />
-              ) : (
-                <Menu className="h-5 w-5" />
-              )}
+              {mobileMenuOpen ? <X /> : <Menu />}
             </button>
           </div>
         </div>
 
-        {/* Mobile Search & Menu */}
-        {mobileMenuOpen && (
-          <div className="md:hidden mt-4 space-y-3 animate-fade-in pb-3">
+        {mobileMenuOpen ? (
+          <div className="mt-3 space-y-3 md:hidden">
             <LiveSearchDropdown />
+
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-3">
+              <div className="flex items-center gap-2 rounded-full border border-slate-800 px-3 py-2">
+                {parentMode ? (
+                  <ShieldCheck className="text-green-400" size={16} />
+                ) : (
+                  <Shield className="text-slate-400" size={16} />
+                )}
+                <span className="text-sm text-slate-300">Parent Mode</span>
+                <Switch checked={parentMode} onCheckedChange={setParentMode} />
+              </div>
+
+              {loading ? (
+                <Button variant="ghost" disabled className="ml-auto">
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Loading
+                </Button>
+              ) : user ? (
+                <Button
+                  variant="secondary"
+                  className="ml-auto"
+                  onClick={handleLogout}
+                  disabled={signingOut}
+                >
+                  {signingOut ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Signing out...
+                    </>
+                  ) : (
+                    <>
+                      <LogOut className="mr-2 h-4 w-4" />
+                      Logout
+                    </>
+                  )}
+                </Button>
+              ) : (
+                <Link to="/auth" className="ml-auto">
+                  <Button>Login</Button>
+                </Link>
+              )}
+            </div>
           </div>
-        )}
+        ) : null}
       </div>
     </nav>
   );

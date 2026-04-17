@@ -1,42 +1,38 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Search, Loader } from "lucide-react";
-import { searchKidsMovies } from "@/api/tmdb";
-import { debounce } from "@/lib/utils";
-
-interface SearchResult {
-  id: number;
-  title: string;
-  poster_path: string | null;
-  vote_average: number;
-}
+import { Search, Loader2 } from "lucide-react";
+import { searchKidsMovies, TmdbMovie } from "@/api/tmdb";
+import { debounce, getPosterUrl } from "@/lib/utils";
 
 const LiveSearchDropdown = () => {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
+  const [results, setResults] = useState<TmdbMovie[]>([]);
   const [loading, setLoading] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Debounced search function
-  const performSearch = debounce(async (searchQuery: string) => {
-    if (!searchQuery.trim()) {
-      setResults([]);
-      setLoading(false);
-      return;
-    }
+  const performSearch = useMemo(
+    () =>
+      debounce(async (searchQuery: string) => {
+        if (!searchQuery.trim()) {
+          setResults([]);
+          setLoading(false);
+          return;
+        }
 
-    setLoading(true);
-    try {
-      const data = await searchKidsMovies(searchQuery);
-      setResults(data);
-    } catch (error) {
-      console.error("Search error:", error);
-      setResults([]);
-    } finally {
-      setLoading(false);
-    }
-  }, 300);
+        setLoading(true);
+        try {
+          const data = await searchKidsMovies(searchQuery);
+          setResults(data);
+        } catch (error) {
+          console.error("Search error:", error);
+          setResults([]);
+        } finally {
+          setLoading(false);
+        }
+      }, 300),
+    []
+  );
 
   const handleSearch = (value: string) => {
     setQuery(value);
@@ -44,22 +40,26 @@ const LiveSearchDropdown = () => {
     performSearch(value);
   };
 
-  // Close dropdown when clicking outside
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (
-        dropdownRef.current &&
-        !dropdownRef.current.contains(e.target as Node)
-      ) {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setIsOpen(false);
       }
     };
 
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsOpen(false);
+    };
+
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
   }, []);
 
-  const handleResultClick = () => {
+  const reset = () => {
     setQuery("");
     setResults([]);
     setIsOpen(false);
@@ -67,67 +67,63 @@ const LiveSearchDropdown = () => {
 
   return (
     <div ref={dropdownRef} className="relative w-full md:w-80 lg:w-96">
-      {/* Search Input */}
       <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
         <input
           type="text"
           placeholder="Search kids movies..."
           value={query}
           onChange={(e) => handleSearch(e.target.value)}
           onFocus={() => setIsOpen(true)}
-          className="w-full pl-10 pr-4 py-2.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all text-sm"
+          className="w-full rounded-lg border border-slate-700 bg-slate-800 py-2.5 pl-10 pr-10 text-sm text-slate-100 placeholder-slate-500 transition-all focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
         />
 
-        {/* Loading indicator */}
-        {loading && (
-          <Loader className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-blue-500 animate-spin" />
-        )}
+        {loading ? (
+          <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-blue-500" />
+        ) : null}
       </div>
 
-      {/* Dropdown Results */}
       {isOpen && (query.trim() || results.length > 0) && (
-        <div className="absolute top-full left-0 right-0 mt-2 bg-slate-800 border border-slate-700 rounded-lg shadow-2xl max-h-96 overflow-y-auto z-50">
+        <div className="absolute left-0 right-0 top-full z-50 mt-2 max-h-96 overflow-y-auto rounded-lg border border-slate-700 bg-slate-800 shadow-2xl">
           {results.length > 0 ? (
             <div className="py-2">
               {results.map((movie) => (
                 <Link
                   key={movie.id}
                   to={`/movie/${movie.id}`}
-                  onClick={handleResultClick}
-                  className="flex items-center gap-3 px-4 py-3 hover:bg-slate-700 transition-colors group"
+                  onClick={reset}
+                  className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-slate-700"
                 >
-                  {/* Poster Thumbnail */}
                   {movie.poster_path ? (
                     <img
-                      src={`https://image.tmdb.org/t/p/w92${movie.poster_path}`}
+                      src={getPosterUrl(movie.poster_path, "w300")}
                       alt={movie.title}
                       className="h-12 w-8 rounded object-cover"
                     />
                   ) : (
-                    <div className="h-12 w-8 rounded bg-slate-600 flex items-center justify-center">
-                      <span className="text-xs text-slate-400">No Image</span>
+                    <div className="flex h-12 w-8 items-center justify-center rounded bg-slate-600">
+                      <span className="text-[10px] text-slate-400">No Image</span>
                     </div>
                   )}
 
-                  {/* Content */}
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-white truncate group-hover:text-blue-300 transition-colors">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-white transition-colors group-hover:text-blue-300">
                       {movie.title}
                     </p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className="text-xs text-slate-400">★ {movie.vote_average.toFixed(1)}</span>
-                    </div>
+                    <p className="mt-1 text-xs text-slate-400">
+                      ★ {(movie.vote_average ?? 0).toFixed(1)}
+                    </p>
                   </div>
 
-                  {/* Arrow */}
-                  <span className="text-slate-500 group-hover:text-blue-300 transition-colors">→</span>
+                  <span className="text-slate-500 transition-colors hover:text-blue-300">
+                    →
+                  </span>
                 </Link>
               ))}
             </div>
           ) : loading ? (
             <div className="px-4 py-8 text-center">
-              <Loader className="h-5 w-5 text-blue-500 animate-spin mx-auto mb-2" />
+              <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-blue-500" />
               <p className="text-sm text-slate-400">Searching...</p>
             </div>
           ) : query.trim() ? (

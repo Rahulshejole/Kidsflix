@@ -1,106 +1,106 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Play, Star } from "lucide-react";
-import { getIndianKidsMovies } from "@/api/tmdb";
-
-interface Movie {
-  id: number;
-  title: string;
-  overview: string;
-  backdrop_path: string;
-  poster_path: string;
-  vote_average: number;
-  release_date: string;
-}
+import { getIndianKidsMovies, TmdbMovie } from "@/api/tmdb";
+import { getPosterUrl } from "@/lib/utils";
 
 const HeroBanner = () => {
-  const [featured, setFeatured] = useState<Movie | null>(null);
+  const [movie, setMovie] = useState<TmdbMovie | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const fetchFeatured = async () => {
+    let mounted = true;
+
+    const fetchMovie = async () => {
       try {
-        const movies = await getIndianKidsMovies();
-        if (movies.length > 0) {
-          // Get the highest-rated movie as featured
-          const highest = movies.reduce((prev: Movie, current: Movie) =>
-            current.vote_average > prev.vote_average ? current : prev
-          );
-          setFeatured(highest);
+        const data = await getIndianKidsMovies();
+        if (mounted) {
+          setMovie(data[0] ?? null);
         }
       } catch (error) {
-        console.error("Error fetching featured movie:", error);
+        console.error("HeroBanner error:", error);
+        if (mounted) setMovie(null);
+      } finally {
+        if (mounted) setLoading(false);
       }
     };
 
-    fetchFeatured();
+    fetchMovie();
+    return () => {
+      mounted = false;
+    };
   }, []);
 
-  if (!featured) {
+  if (loading) {
     return (
-      <section className="relative w-full h-[400px] sm:h-[480px] lg:h-[540px] overflow-hidden rounded-2xl mx-auto bg-gradient-to-br from-slate-800 to-slate-900">
-        <div className="flex items-center justify-center h-full">
-          <div className="text-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-blue-500 mx-auto mb-2"></div>
-            <p className="text-slate-300">Loading featured movie...</p>
-          </div>
-        </div>
-      </section>
+      <div className="flex h-72 items-center justify-center text-white">
+        <div className="h-10 w-10 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
+        <span className="ml-3">Loading featured movie...</span>
+      </div>
     );
   }
 
+  const background = movie?.backdrop_path || movie?.poster_path;
+  const image = background ? getPosterUrl(background, background === movie?.poster_path ? "w780" : "w1280") : "";
+
   return (
-    <section className="relative w-full h-[400px] sm:h-[480px] lg:h-[540px] overflow-hidden rounded-2xl mx-auto">
-      {/* Background */}
-      <div className="absolute inset-0">
-        {featured.backdrop_path ? (
-          <img
-            src={`https://image.tmdb.org/t/p/original${featured.backdrop_path}`}
-            alt={featured.title}
-            className="w-full h-full object-cover"
-            loading="eager"
-          />
-        ) : (
-          <div className="w-full h-full bg-gradient-to-br from-slate-800 to-slate-900" />
-        )}
-        <div className="absolute inset-0 bg-gradient-to-r from-slate-900/80 via-slate-900/40 to-transparent" />
-      </div>
+    <section className="px-4 pt-4">
+      <div
+        className="relative overflow-hidden rounded-[2rem] border border-slate-800 bg-slate-900 shadow-2xl"
+        style={{
+          backgroundImage: image
+            ? `linear-gradient(90deg, rgba(2,6,23,0.92), rgba(2,6,23,0.7), rgba(2,6,23,0.35)), url(${image})`
+            : "linear-gradient(135deg, #0f172a, #111827, #1e1b4b)",
+          backgroundSize: "cover",
+          backgroundPosition: "center",
+        }}
+      >
+        <div className="grid min-h-[420px] items-end gap-8 p-6 md:grid-cols-[1.2fr_0.8fr] md:p-10">
+          <div className="space-y-5">
+            <div className="inline-flex items-center rounded-full border border-blue-500/30 bg-blue-500/10 px-4 py-1 text-xs font-semibold tracking-wide text-blue-200">
+              Featured pick
+            </div>
 
-      {/* Content */}
-      <div className="relative h-full flex flex-col justify-end p-6 sm:p-10 lg:p-14 max-w-2xl animate-fade-in-up">
-        <div className="flex items-center gap-2 mb-3">
-          <span className="px-3 py-1 rounded-full bg-blue-500/80 text-white text-xs font-bold">
-            ⭐ Featured
-          </span>
-          <span className="px-3 py-1 rounded-full bg-green-500 text-white text-xs font-bold">
-            5+
-          </span>
-        </div>
+            <div className="space-y-3">
+              <h2 className="max-w-2xl text-4xl font-black leading-tight text-white md:text-6xl">
+                {movie?.title || "KidsFlix Hub"}
+              </h2>
+              <p className="max-w-2xl text-sm leading-7 text-slate-300 md:text-base">
+                {movie?.overview ||
+                  "Discover family-friendly movies, age-based picks, and safe entertainment for kids."}
+              </p>
+            </div>
 
-        <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-white leading-tight mb-3">
-          {featured.title}
-        </h1>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                to={movie ? `/movie/${movie.id}` : "/"}
+                className="rounded-full bg-white px-5 py-3 text-sm font-semibold text-slate-950 transition-transform hover:scale-[1.02]"
+              >
+                View details
+              </Link>
+              <Link
+                to="/watchlist"
+                className="rounded-full border border-white/20 bg-white/10 px-5 py-3 text-sm font-semibold text-white backdrop-blur transition-colors hover:bg-white/15"
+              >
+                Open watchlist
+              </Link>
+            </div>
+          </div>
 
-        <p className="text-white/80 text-sm sm:text-base mb-4 line-clamp-2">
-          {featured.overview}
-        </p>
-
-        <div className="flex items-center gap-3 mb-6 text-white/70 text-sm">
-          <span className="flex items-center gap-1">
-            <Star className="h-4 w-4 fill-yellow-400 text-yellow-400" />
-            {featured.vote_average.toFixed(1)}/10
-          </span>
-          <span>•</span>
-          <span>{new Date(featured.release_date).getFullYear()}</span>
-        </div>
-
-        <div className="flex gap-3">
-          <Link
-            to={`/movie/${featured.id}`}
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 text-white font-bold text-sm hover:opacity-90 transition-opacity shadow-lg"
-          >
-            <Play className="h-4 w-4 fill-current" />
-            View Details
-          </Link>
+          <div className="hidden md:block">
+            <div className="ml-auto w-full max-w-sm overflow-hidden rounded-[1.75rem] border border-white/10 bg-black/30 shadow-2xl backdrop-blur">
+              {movie?.poster_path ? (
+                <img
+                  src={getPosterUrl(movie.poster_path, "w780")}
+                  alt={movie.title}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <div className="flex aspect-[2/3] items-center justify-center bg-slate-800 text-slate-400">
+                  No poster available
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </div>
     </section>

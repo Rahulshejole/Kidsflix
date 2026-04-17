@@ -1,207 +1,237 @@
-const API_KEY = import.meta.env.VITE_TMDB_API_KEY;
+const API_KEY = import.meta.env.VITE_TMDB_API_KEY as string | undefined;
 const BASE_URL = "https://api.themoviedb.org/3";
 
-// 🇮🇳 Strict Kids Filtering - Hindi + Animation + Family + India Certification
-export const getIndianKidsMovies = async () => {
-  const params = new URLSearchParams({
-    api_key: API_KEY,
-    with_original_language: "hi",
-    with_genres: "16,10751", // Animation (16) + Family (10751)
-    certification_country: "IN",
-    "certification.lte": "U", // U certificate = unrestricted public exhibition
-    sort_by: "popularity.desc",
-    page: "1",
+export interface TmdbMovie {
+  id: number;
+  title: string;
+  overview?: string;
+  poster_path?: string | null;
+  backdrop_path?: string | null;
+  vote_average?: number;
+  release_date?: string;
+  runtime?: number;
+  genres?: { id: number; name: string }[];
+  tagline?: string;
+  original_language?: string;
+  adult?: boolean;
+}
+
+export interface TmdbVideo {
+  id: string;
+  key: string;
+  site: string;
+  type: string;
+  name: string;
+  official?: boolean;
+}
+
+export interface TmdbReview {
+  id: string;
+  author: string;
+  content: string;
+  author_details?: {
+    rating?: number;
+    username?: string;
+    avatar_path?: string | null;
+  };
+}
+
+type TmdbListResponse<T> = {
+  results?: T[];
+};
+
+const buildUrl = (
+  path: string,
+  params: Record<string, string | number | boolean | undefined> = {}
+) => {
+  const url = new URL(`${BASE_URL}${path}`);
+
+  if (API_KEY) {
+    url.searchParams.set("api_key", API_KEY);
+  }
+
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") {
+      url.searchParams.set(key, String(value));
+    }
   });
 
-  try {
-    const res = await fetch(`${BASE_URL}/discover/movie?${params.toString()}`);
-    const data = await res.json();
-    return data.results || [];
-  } catch (error) {
-    console.error("Error fetching Indian kids movies:", error);
-    return [];
-  }
+  return url.toString();
 };
 
-// 🔍 Search
-export const searchMoviesTMDB = async (query: string) => {
-  try {
-    const res = await fetch(
-      `${BASE_URL}/search/movie?api_key=${API_KEY}&query=${encodeURIComponent(query)}`
-    );
-    const data = await res.json();
-    return data.results || [];
-  } catch (error) {
-    console.error("Error searching movies:", error);
-    return [];
+async function fetchJson<T>(
+  path: string,
+  params: Record<string, string | number | boolean | undefined> = {},
+  fallback: T
+): Promise<T> {
+  if (!API_KEY) {
+    console.warn("VITE_TMDB_API_KEY is missing. Returning fallback data.");
+    return fallback;
   }
+
+  try {
+    const res = await fetch(buildUrl(path, params));
+    if (!res.ok) {
+      throw new Error(`TMDB request failed: ${res.status} ${res.statusText}`);
+    }
+    return (await res.json()) as T;
+  } catch (error) {
+    console.error("TMDB fetch error:", error);
+    return fallback;
+  }
+}
+
+const normalizeList = <T>(
+  payload: TmdbListResponse<T> | null | undefined
+): T[] => (Array.isArray(payload?.results) ? payload!.results! : []);
+
+export const imageUrl = (
+  path?: string | null,
+  size: "w300" | "w500" | "w780" | "w1280" = "w500"
+) => {
+  return path ? `https://image.tmdb.org/t/p/${size}${path}` : "";
 };
 
-// 🎬 Movie Details with credits and runtime
-export const getMovieDetailsTMDB = async (id: string) => {
-  try {
-    const res = await fetch(
-      `${BASE_URL}/movie/${id}?api_key=${API_KEY}&append_to_response=credits`
-    );
-    return res.json();
-  } catch (error) {
-    console.error("Error fetching movie details:", error);
-    return null;
-  }
+export const getIndianKidsMovies = async (
+  page = 1
+): Promise<TmdbMovie[]> => {
+  const data = await fetchJson<TmdbListResponse<TmdbMovie>>(
+    "/discover/movie",
+    {
+      with_genres: "16,10751",
+      with_original_language: "hi",
+      sort_by: "popularity.desc",
+      include_adult: false,
+      include_video: false,
+      page,
+    },
+    { results: [] }
+  );
+
+  return normalizeList(data);
 };
 
-// 🎥 Get Movie Trailer from TMDB with strict accuracy
-export const getMovieTrailerTMDB = async (id: string) => {
-  try {
-    const res = await fetch(
-      `${BASE_URL}/movie/${id}/videos?api_key=${API_KEY}`
-    );
-    const data = await res.json();
+export const getMoviesByAge = async (
+  age: "5+" | "7+" | "13+"
+): Promise<TmdbMovie[]> => {
+  const genreMap: Record<typeof age, string> = {
+    "5+": "16,10751",
+    "7+": "16,10751,12",
+    "13+": "16,10751,12,14,878",
+  };
 
-    if (!data.results?.length) return null;
+  const data = await fetchJson<TmdbListResponse<TmdbMovie>>(
+    "/discover/movie",
+    {
+      with_genres: genreMap[age],
+      sort_by: "popularity.desc",
+      include_adult: false,
+      include_video: false,
+      page: 1,
+    },
+    { results: [] }
+  );
 
-    // Priority 1: Official trailer with "Official Trailer" in name
-    let trailer = data.results.find(
-      (v: any) =>
-        v.type === "Trailer" &&
-        v.site === "YouTube" &&
-        v.official === true &&
-        v.name.toLowerCase().includes("official trailer")
-    );
-
-    if (trailer) return trailer;
-
-    // Priority 2: Any official YouTube trailer
-    trailer = data.results.find(
-      (v: any) =>
-        v.type === "Trailer" &&
-        v.site === "YouTube" &&
-        v.official === true
-    );
-
-    if (trailer) return trailer;
-
-    // Priority 3: Any YouTube trailer (not marked official)
-    trailer = data.results.find(
-      (v: any) =>
-        v.type === "Trailer" &&
-        v.site === "YouTube"
-    );
-
-    return trailer || null;
-  } catch (error) {
-    console.error("Error fetching trailer:", error);
-    return null;
-  }
+  return normalizeList(data);
 };
 
-// ⭐ Get Movie Reviews from TMDB (max 5)
-export const getMovieReviewsTMDB = async (id: string) => {
-  try {
-    const res = await fetch(
-      `${BASE_URL}/movie/${id}/reviews?api_key=${API_KEY}&page=1`
-    );
-    const data = await res.json();
-    return (data.results || []).slice(0, 5); // Limit to 5 reviews
-  } catch (error) {
-    console.error("Error fetching reviews:", error);
-    return [];
-  }
-};
-
-// ═══════════════════════════════════════════════
-// 🔍 LIVE SEARCH WITH KIDS FILTER
-// ═══════════════════════════════════════════════
-
-export const searchKidsMovies = async (query: string) => {
+export const searchKidsMovies = async (query: string): Promise<TmdbMovie[]> => {
   if (!query.trim()) return [];
-  
-  try {
-    const res = await fetch(
-      `${BASE_URL}/search/movie?api_key=${API_KEY}&query=${encodeURIComponent(query)}&include_adult=false`
-    );
-    const data = await res.json();
-    return (data.results || []).slice(0, 5); // Top 5 results
-  } catch (error) {
-    console.error("Error searching kids movies:", error);
-    return [];
-  }
+
+  const data = await fetchJson<TmdbListResponse<TmdbMovie>>(
+    "/search/movie",
+    {
+      query,
+      include_adult: false,
+      page: 1,
+    },
+    { results: [] }
+  );
+
+  return normalizeList(data);
 };
 
-// ═══════════════════════════════════════════════
-// 🎬 RECOMMENDATIONS (Similar Movies)
-// ═══════════════════════════════════════════════
+export const getMovieDetailsTMDB = async (
+  id: string
+): Promise<TmdbMovie | null> => {
+  if (!id) return null;
 
-export const getMovieRecommendations = async (movieId: string) => {
-  try {
-    const res = await fetch(
-      `${BASE_URL}/movie/${movieId}/similar?api_key=${API_KEY}&page=1`
-    );
-    const data = await res.json();
-    return (data.results || []).slice(0, 6); // 6 recommendations
-  } catch (error) {
-    console.error("Error fetching recommendations:", error);
-    return [];
-  }
+  return await fetchJson<TmdbMovie>(`/movie/${id}`, {}, null as unknown as TmdbMovie | null);
 };
 
-// ═════════════════════════════════════════════════════════════
-// 👶 AGE-BASED FILTERING (5+, 7+, 13+)
-// ═════════════════════════════════════════════════════════════
+export const getMovieTrailerTMDB = async (
+  id: string
+): Promise<TmdbVideo | null> => {
+  if (!id) return null;
 
-export const getMoviesByAge = async (ageRange: "5+" | "7+" | "13+") => {
-  let genres = "16,10751"; // Default: Animation + Family
-  const query = "with_original_language=hi";
+  const data = await fetchJson<TmdbListResponse<TmdbVideo>>(
+    `/movie/${id}/videos`,
+    {},
+    { results: [] }
+  );
 
-  if (ageRange === "5+") {
-    // Pure kids: Animation + Family
-    genres = "16,10751";
-  } else if (ageRange === "7+") {
-    // Kids + mild adventure
-    genres = "16,10751,12"; // Add Adventure
-  } else if (ageRange === "13+") {
-    // Broader kids-safe
-    genres = "16,10751,12,14"; // Adventure + Fantasy
-  }
+  const videos = normalizeList(data);
 
-  const params = new URLSearchParams({
-    api_key: API_KEY,
-    with_original_language: "hi",
-    with_genres: genres,
-    certification_country: "IN",
-    "certification.lte": "U",
-    sort_by: "popularity.desc",
-    page: "1",
-  });
+  const trailer =
+    videos.find(
+      (video) =>
+        video.site?.toLowerCase() === "youtube" &&
+        ["trailer", "teaser", "clip"].includes(video.type?.toLowerCase())
+    ) ?? null;
 
-  try {
-    const res = await fetch(`${BASE_URL}/discover/movie?${params.toString()}`);
-    const data = await res.json();
-    return data.results || [];
-  } catch (error) {
-    console.error(`Error fetching ${ageRange} movies:`, error);
-    return [];
-  }
+  return trailer;
 };
 
-// ═════════════════════════════════════════════════════════════
-// 📺 GET MULTIPLE MOVIES BY IDS (For Watchlist)
-// ═════════════════════════════════════════════════════════════
+export const getMovieReviewsTMDB = async (id: string): Promise<TmdbReview[]> => {
+  if (!id) return [];
 
-export const getMoviesByIds = async (ids: number[]) => {
-  if (!ids.length) return [];
-  
-  try {
-    const movies = await Promise.all(
-      ids.map((id) =>
-        fetch(`${BASE_URL}/movie/${id}?api_key=${API_KEY}`)
-          .then((res) => res.json())
-          .catch(() => null)
-      )
-    );
-    return movies.filter((m) => m !== null && m.title);
-  } catch (error) {
-    console.error("Error fetching multiple movies:", error);
-    return [];
-  }
+  const data = await fetchJson<TmdbListResponse<TmdbReview>>(
+    `/movie/${id}/reviews`,
+    {},
+    { results: [] }
+  );
+
+  return normalizeList(data);
+};
+
+export const getMovieRecommendations = async (
+  id: string
+): Promise<TmdbMovie[]> => {
+  if (!id) return [];
+
+  const data = await fetchJson<TmdbListResponse<TmdbMovie>>(
+    `/movie/${id}/recommendations`,
+    {},
+    { results: [] }
+  );
+
+  return normalizeList(data);
+};
+
+export const getMoviesByIds = async (ids: string[]): Promise<TmdbMovie[]> => {
+  const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+
+  const results = await Promise.allSettled(
+    uniqueIds.map((movieId) => getMovieDetailsTMDB(movieId))
+  );
+
+  return results
+    .filter(
+      (item): item is PromiseFulfilledResult<TmdbMovie | null> =>
+        item.status === "fulfilled"
+    )
+    .map((item) => item.value)
+    .filter((movie): movie is TmdbMovie => Boolean(movie && movie.id));
+};
+
+export const getTrendingMovies = async (
+  timeWindow: "day" | "week" = "week"
+): Promise<TmdbMovie[]> => {
+  const data = await fetchJson<TmdbListResponse<TmdbMovie>>(
+    `/trending/movie/${timeWindow}`,
+    {},
+    { results: [] }
+  );
+
+  return normalizeList(data);
 };

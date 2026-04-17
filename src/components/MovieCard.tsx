@@ -1,11 +1,12 @@
 import { Link } from "react-router-dom";
 import { Star } from "lucide-react";
+import { getPosterUrl } from "@/lib/utils";
 
 interface MovieCardProps {
   movie: {
     id: number;
     title: string;
-    poster_path?: string;
+    poster_path?: string | null;
     poster?: string;
     vote_average?: number;
     rating?: number;
@@ -30,58 +31,63 @@ const tagColors: Record<string, string> = {
 };
 
 const MovieCard = ({ movie }: MovieCardProps) => {
-  const posterUrl = movie.poster || (movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : "");
+  const posterUrl = movie.poster || getPosterUrl(movie.poster_path, "w500");
   const rating = movie.rating ?? movie.vote_average ?? 0;
 
   return (
     <Link
       to={`/movie/${movie.id}`}
-      className="group flex-shrink-0 w-[160px] sm:w-[180px] lg:w-[200px] block"
+      className="group block w-[160px] flex-shrink-0 sm:w-[180px] lg:w-[200px]"
     >
-      <div className="relative rounded-2xl overflow-hidden bg-slate-800 shadow-md transition-all duration-300 group-hover:shadow-xl group-hover:scale-105">
-        {/* Poster */}
+      <div className="overflow-hidden rounded-2xl bg-slate-800 shadow-md transition-all duration-300 group-hover:scale-105 group-hover:shadow-xl">
         <div className="relative aspect-[2/3] overflow-hidden bg-slate-700">
           {posterUrl ? (
             <img
               src={posterUrl}
               alt={movie.title}
-              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
+              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
               loading="lazy"
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-slate-700 to-slate-800">
-              <span className="text-slate-400 text-center px-4">No Image</span>
+            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-700 to-slate-800">
+              <span className="px-4 text-center text-slate-400">No Image</span>
             </div>
           )}
-          
-          {/* Overlay badges */}
-          <div className="absolute top-2 left-2 flex flex-col gap-1">
+
+          <div className="absolute left-2 top-2 flex flex-col gap-1">
             {movie.ageRating && (
-              <span className={`${ageBadgeColors[movie.ageRating] || "bg-slate-600"} text-white text-[10px] font-bold px-2 py-0.5 rounded-full`}>
+              <span
+                className={`${
+                  ageBadgeColors[movie.ageRating] || "bg-slate-600"
+                } rounded-full px-2 py-0.5 text-[10px] font-bold text-white`}
+              >
                 {movie.ageRating}
               </span>
             )}
             {movie.hindiDubbed && (
-              <span className="bg-indigo-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
+              <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
                 Hindi Dubbed
               </span>
             )}
           </div>
-          
+
           {movie.tag && (
-            <div className="absolute top-2 right-2">
-              <span className={`${tagColors[movie.tag] || "bg-slate-600"} text-white text-[10px] font-bold px-2 py-0.5 rounded-full`}>
+            <div className="absolute right-2 top-2">
+              <span
+                className={`${
+                  tagColors[movie.tag] || "bg-slate-600"
+                } rounded-full px-2 py-0.5 text-[10px] font-bold text-white`}
+              >
                 {movie.tag}
               </span>
             </div>
           )}
         </div>
 
-        {/* Info */}
         <div className="p-3">
-          <h3 className="font-bold text-sm text-white truncate">{movie.title}</h3>
+          <h3 className="truncate text-sm font-bold text-white">{movie.title}</h3>
           {rating > 0 && (
-            <div className="flex items-center gap-1 mt-1">
+            <div className="mt-1 flex items-center gap-1">
               <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />
               <span className="text-xs font-semibold text-slate-300">
                 {rating.toFixed(1)}

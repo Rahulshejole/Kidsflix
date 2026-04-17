@@ -1,17 +1,33 @@
-import React, { createContext, useContext, useState, useMemo } from "react";
-import { movies, Movie } from "@/data/movies";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+import { movies, type Movie } from "@/data/movies";
+import {
+  addToWatchlist,
+  getWatchlist,
+  isInWatchlist,
+  removeFromWatchlist,
+} from "@/firebase/watchlist";
+
+type Filters = {
+  ageGroup: string[];
+  language: string[];
+  genre: string[];
+};
 
 interface AppContextType {
   parentMode: boolean;
-  setParentMode: (v: boolean) => void;
+  setParentMode: (value: boolean) => void;
   searchQuery: string;
-  setSearchQuery: (v: string) => void;
-  filters: {
-    ageGroup: string[];
-    language: string[];
-    genre: string[];
-  };
-  setFilters: React.Dispatch<React.SetStateAction<AppContextType["filters"]>>;
+  setSearchQuery: (value: string) => void;
+  filters: Filters;
+  setFilters: Dispatch<SetStateAction<Filters>>;
   filteredMovies: Movie[];
   watchlist: number[];
   toggleWatchlist: (id: number) => void;
@@ -19,54 +35,121 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
-export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [parentMode, setParentMode] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [filters, setFilters] = useState<AppContextType["filters"]>({
+const PARENT_MODE_KEY = "kidsflix_parent_mode";
+const SEARCH_QUERY_KEY = "kidsflix_search_query";
+
+const readBoolean = (key: string, fallback = false) => {
+  if (typeof window === "undefined") return fallback;
+  const stored = localStorage.getItem(key);
+  return stored === null ? fallback : stored === "true";
+};
+
+const readString = (key: string, fallback = "") => {
+  if (typeof window === "undefined") return fallback;
+  return localStorage.getItem(key) ?? fallback;
+};
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
+  children,
+}) => {
+  const [parentMode, setParentMode] = useState<boolean>(() =>
+    readBoolean(PARENT_MODE_KEY, false)
+  );
+  const [searchQuery, setSearchQuery] = useState<string>(() =>
+    readString(SEARCH_QUERY_KEY, "")
+  );
+  const [filters, setFilters] = useState<Filters>({
     ageGroup: [],
     language: [],
     genre: [],
   });
-  const [watchlist, setWatchlist] = useState<number[]>([]);
+  const [watchlist, setWatchlist] = useState<number[]>(() => getWatchlist());
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    localStorage.setItem(PARENT_MODE_KEY, String(parentMode));
+  }, [parentMode]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    localStorage.setItem(SEARCH_QUERY_KEY, searchQuery);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    const syncWatchlist = () => setWatchlist(getWatchlist());
+
+    syncWatchlist();
+
+    if (typeof window === "undefined") return;
+
+    window.addEventListener("storage", syncWatchlist);
+    window.addEventListener("watchlist-updated", syncWatchlist as EventListener);
+
+    return () => {
+      window.removeEventListener("storage", syncWatchlist);
+      window.removeEventListener(
+        "watchlist-updated",
+        syncWatchlist as EventListener
+      );
+    };
+  }, []);
 
   const toggleWatchlist = (id: number) => {
-    setWatchlist((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
+    if (isInWatchlist(id)) {
+      removeFromWatchlist(id);
+    } else {
+      addToWatchlist(id);
+    }
+
+    setWatchlist(getWatchlist());
   };
 
   const filteredMovies = useMemo(() => {
     let result = [...movies];
 
     if (parentMode) {
-      result = result.filter((m) => m.isEducational && (m.ageRating === "5+" || m.ageRating === "7+"));
-    }
-
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
       result = result.filter(
-        (m) =>
-          m.title.toLowerCase().includes(q) ||
-          m.genre.some((g) => g.toLowerCase().includes(q)) ||
-          m.tag.toLowerCase().includes(q)
+        (movie) =>
+          movie.isEducational &&
+          (movie.ageRating === "5+" || movie.ageRating === "7+")
       );
     }
 
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      result = result.filter((movie) => {
+        const haystack = [
+          movie.title,
+          movie.description,
+          movie.shortDescription,
+          movie.tag,
+          movie.language,
+          movie.genre.join(" "),
+        ]
+          .join(" ")
+          .toLowerCase();
+
+        return haystack.includes(q);
+      });
+    }
+
     if (filters.ageGroup.length > 0) {
-      result = result.filter((m) => filters.ageGroup.includes(m.ageRating));
+      result = result.filter((movie) =>
+        filters.ageGroup.includes(movie.ageRating)
+      );
     }
 
     if (filters.language.length > 0) {
-      result = result.filter((m) => {
-        if (filters.language.includes("Hindi Dubbed") && m.hindiDubbed) return true;
-        if (filters.language.includes(m.language)) return true;
-        return false;
+      result = result.filter((movie) => {
+        if (filters.language.includes("Hindi Dubbed") && movie.hindiDubbed)
+          return true;
+        return filters.language.includes(movie.language);
       });
     }
 
     if (filters.genre.length > 0) {
-      result = result.filter((m) =>
-        m.genre.some((g) => filters.genre.includes(g))
+      result = result.filter((movie) =>
+        movie.genre.some((genre) => filters.genre.includes(genre))
       );
     }
 

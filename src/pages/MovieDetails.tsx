@@ -1,133 +1,99 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import { ArrowLeft, Star, Calendar, Clock, Play, Plus, AlertCircle, Check } from "lucide-react";
+import {
+  ArrowLeft,
+  Star,
+  Calendar,
+  Clock,
+  Play,
+  Plus,
+  AlertCircle,
+  Check,
+} from "lucide-react";
+
 import Navbar from "@/components/Navbar";
 import Recommendations from "@/components/Recommendations";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { MovieDetailsSkeleton } from "@/components/Skeletons";
-import { 
-  getMovieDetailsTMDB, 
-  getMovieTrailerTMDB, 
-  getMovieReviewsTMDB 
+import { useApp } from "@/context/AppContext";
+import {
+  getMovieDetailsTMDB,
+  getMovieTrailerTMDB,
+  getMovieReviewsTMDB,
+  type TmdbMovie,
+  type TmdbVideo,
+  type TmdbReview,
 } from "@/api/tmdb";
-import { 
-  addToWatchlist, 
-  removeFromWatchlist, 
-  isInWatchlist,
-  isHindiDubbed 
-} from "@/lib/utils";
-
-interface Movie {
-  id: number;
-  title: string;
-  overview: string;
-  poster_path: string;
-  backdrop_path: string;
-  vote_average: number;
-  release_date: string;
-  runtime: number;
-  genres: { id: number; name: string }[];
-  tagline: string;
-  original_language?: string;
-}
-
-interface Trailer {
-  id: string;
-  key: string;
-  type: string;
-  site: string;
-  name: string;
-}
-
-interface Review {
-  id: string;
-  author: string;
-  content: string;
-  author_details: { rating?: number };
-}
+import { getPosterUrl } from "@/lib/utils";
 
 const MovieDetails = () => {
   const { id } = useParams<{ id: string }>();
-  const [movie, setMovie] = useState<Movie | null>(null);
-  const [trailer, setTrailer] = useState<Trailer | null>(null);
-  const [reviews, setReviews] = useState<Review[]>([]);
+  const { watchlist, toggleWatchlist } = useApp();
+
+  const [movie, setMovie] = useState<TmdbMovie | null>(null);
+  const [trailer, setTrailer] = useState<TmdbVideo | null>(null);
+  const [reviews, setReviews] = useState<TmdbReview[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [inWatchlist, setInWatchlist] = useState(false);
 
-  // 🎬 Fetch all data on mount with optimized dependency array
   useEffect(() => {
     const fetchData = async () => {
-      if (!id) return;
+      if (!id) {
+        setError("Invalid movie ID.");
+        setLoading(false);
+        return;
+      }
 
       try {
         setLoading(true);
         setError(null);
 
-        // Parallel API calls for better performance
         const [movieData, trailerData, reviewsData] = await Promise.all([
           getMovieDetailsTMDB(id),
           getMovieTrailerTMDB(id),
           getMovieReviewsTMDB(id),
         ]);
 
-        // Validate movie data
         if (!movieData || !movieData.title) {
-          setError("Movie not found");
           setMovie(null);
+          setError("Movie not found.");
           return;
         }
 
         setMovie(movieData);
         setTrailer(trailerData);
-        setReviews(reviewsData || []);
-
-        // Check if in watchlist
-        const movieIdNum = parseInt(id);
-        setInWatchlist(isInWatchlist(movieIdNum));
+        setReviews(reviewsData);
       } catch (err) {
         console.error("Error fetching movie data:", err);
-        setError("Failed to load movie details. Please try again.");
+        setError("Failed to load movie details.");
+        setMovie(null);
       } finally {
         setLoading(false);
       }
     };
 
-    fetchData();
+    void fetchData();
   }, [id]);
 
-  // Handle watchlist toggle
-  const handleToggleWatchlist = () => {
-    if (!movie) return;
-    
-    if (inWatchlist) {
-      removeFromWatchlist(movie.id);
-    } else {
-      addToWatchlist(movie.id);
-    }
-    
-    setInWatchlist(!inWatchlist);
-  };
-
-  // Show skeleton while loading
   if (loading) {
     return <MovieDetailsSkeleton />;
   }
 
-  // Error state
   if (error || !movie) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
         <Navbar />
-        <div className="max-w-6xl mx-auto px-4 py-12">
+        <div className="mx-auto max-w-6xl px-4 py-12">
           <Link
             to="/"
-            className="inline-flex items-center gap-2 text-blue-400 hover:text-blue-300 transition mb-6"
+            className="mb-6 inline-flex items-center gap-2 text-blue-400 transition hover:text-blue-300"
           >
             <ArrowLeft size={20} />
             Back to Movies
           </Link>
+
           <Alert className="border-red-500 bg-red-500/10">
             <AlertCircle className="h-4 w-4 text-red-500" />
             <AlertDescription className="text-red-300">
@@ -139,212 +105,207 @@ const MovieDetails = () => {
     );
   }
 
-  // Format release date
-  const releaseYear = new Date(movie.release_date).getFullYear();
-  const releaseDate = new Date(movie.release_date).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
+  const inWatchlist = watchlist.includes(movie.id);
+  const releaseYear = movie.release_date
+    ? new Date(movie.release_date).getFullYear()
+    : "—";
+  const releaseDate = movie.release_date
+    ? new Date(movie.release_date).toLocaleDateString("en-US", {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+      })
+    : "Unknown";
 
-  // Format runtime
-  const hours = Math.floor(movie.runtime / 60);
-  const minutes = movie.runtime % 60;
-  const runtimeString = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+  const runtime = Number(movie.runtime ?? 0);
+  const hours = Math.floor(runtime / 60);
+  const minutes = runtime % 60;
+  const runtimeString =
+    runtime > 0
+      ? hours > 0
+        ? `${hours}h ${minutes}m`
+        : `${minutes}m`
+      : "Unknown";
+
+  const backdrop = getPosterUrl(movie.backdrop_path, "w1280");
+  const poster = getPosterUrl(movie.poster_path, "w500");
+  const rating = Number(movie.vote_average ?? 0).toFixed(1);
+
+  const scrollToTrailer = () => {
+    document.getElementById("trailer")?.scrollIntoView({ behavior: "smooth" });
+  };
+
+  const handleToggleWatchlist = () => {
+    toggleWatchlist(movie.id);
+  };
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
       <Navbar />
 
-      {/* ═══════════════════ BACKDROP BANNER ═══════════════════ */}
       <div className="relative w-full">
-        {/* Backdrop Image */}
         <div className="relative h-[500px] overflow-hidden">
-          {movie.backdrop_path ? (
+          {backdrop ? (
             <>
               <img
-                src={`https://image.tmdb.org/t/p/w1280${movie.backdrop_path}`}
+                src={backdrop}
                 alt={movie.title}
-                className="w-full h-full object-cover"
+                className="h-full w-full object-cover"
                 loading="eager"
               />
-              {/* Premium Gradient Overlay */}
-              <div className="absolute inset-0 bg-gradient-to-b from-slate-950/40 via-slate-950/60 to-slate-950/95"></div>
-              <div className="absolute inset-0 bg-gradient-to-r from-slate-950/80 via-transparent to-slate-950/40"></div>
+              <div className="absolute inset-0 bg-gradient-to-b from-slate-950/40 via-slate-950/60 to-slate-950/95" />
+              <div className="absolute inset-0 bg-gradient-to-r from-slate-950/80 via-transparent to-slate-950/40" />
             </>
           ) : (
-            <div className="w-full h-full bg-gradient-to-br from-slate-900 to-slate-950"></div>
+            <div className="h-full w-full bg-gradient-to-br from-slate-900 to-slate-950" />
           )}
 
-          {/* Back Button - Top Left */}
           <Link
             to="/"
-            className="absolute top-6 left-6 z-20 flex items-center gap-2 px-4 py-2 bg-black/40 hover:bg-black/60 backdrop-blur-md rounded-lg text-white transition-all duration-200"
+            className="absolute left-6 top-6 z-20 flex items-center gap-2 rounded-lg bg-black/40 px-4 py-2 text-white backdrop-blur-md transition hover:bg-black/60"
           >
             <ArrowLeft size={20} />
             <span className="hidden sm:inline">Back</span>
           </Link>
         </div>
 
-        {/* ═══════════════════ CONTENT SECTION ═══════════════════ */}
-        <div className="max-w-7xl mx-auto px-4 -mt-48 relative z-10">
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-8 lg:gap-12">
-            {/* ──────────── LEFT: POSTER (Floating Card) ──────────── */}
+        <div className="relative z-10 mx-auto -mt-48 max-w-7xl px-4 md:px-6">
+          <div className="grid grid-cols-1 gap-8 md:grid-cols-5 lg:gap-12">
             <div className="md:col-span-2 lg:col-span-1">
-              {movie.poster_path && (
-                <div className="group relative">
-                  <div className="rounded-3xl overflow-hidden shadow-2xl border border-slate-700 transform hover:scale-105 transition-transform duration-300">
-                    <img
-                      src={`https://image.tmdb.org/t/p/w500${movie.poster_path}`}
-                      alt={movie.title}
-                      className="w-full h-auto object-cover aspect-[2/3]"
-                      loading="eager"
-                    />
-                    
-                    {/* Play Button Overlay */}
-                    <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
-                      <button className="flex items-center gap-2 px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition-all">
-                        <Play size={20} fill="currentColor" />
-                        Play
-                      </button>
-                    </div>
+              {poster ? (
+                <div className="group relative overflow-hidden rounded-3xl border border-slate-700 shadow-2xl transition-transform duration-300 hover:scale-105">
+                  <img
+                    src={poster}
+                    alt={movie.title}
+                    className="aspect-[2/3] w-full object-cover"
+                    loading="eager"
+                  />
+                  <div className="absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition-colors group-hover:bg-black/40 group-hover:opacity-100">
+                    <button
+                      onClick={scrollToTrailer}
+                      className="flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-3 font-bold text-white transition hover:bg-blue-700"
+                      disabled={!trailer}
+                    >
+                      <Play size={20} fill="currentColor" />
+                      {trailer ? "Play" : "Trailer unavailable"}
+                    </button>
                   </div>
+                </div>
+              ) : (
+                <div className="flex aspect-[2/3] items-center justify-center rounded-3xl border border-slate-700 bg-slate-900 text-slate-400">
+                  No poster
                 </div>
               )}
             </div>
 
-            {/* ──────────── RIGHT: TITLE & DETAILS ──────────── */}
-            <div className="md:col-span-3 lg:col-span-4 flex flex-col justify-end pb-8 space-y-6">
-              {/* Title Section */}
-              <div>
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex-1">
-                    <h1 className="text-5xl md:text-6xl font-black text-white leading-tight mb-3">
-                      {movie.title}
-                    </h1>
-                    {movie.tagline && (
-                      <p className="text-2xl text-blue-300 italic font-light">
-                        "{movie.tagline}"
-                      </p>
-                    )}
+            <div className="md:col-span-3 lg:col-span-4 flex flex-col justify-end space-y-6 pb-8">
+              <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
+                <div className="flex-1">
+                  <div className="mb-4 flex flex-wrap gap-2">
+                    <Badge className="rounded-full bg-blue-600 text-white hover:bg-blue-600">
+                      TMDB
+                    </Badge>
+                    <Badge className="rounded-full bg-slate-800 text-slate-200 hover:bg-slate-800">
+                      {releaseYear}
+                    </Badge>
+                    <Badge className="rounded-full bg-slate-800 text-slate-200 hover:bg-slate-800">
+                      {movie.original_language?.toUpperCase() ?? "—"}
+                    </Badge>
                   </div>
-                  
-                  {/* Action Buttons */}
-                  <div className="flex flex-col gap-3">
-                    <button className="flex items-center gap-2 px-5 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors shadow-lg">
-                      <Play size={20} fill="currentColor" />
-                      Play
-                    </button>
-                    <button
-                      onClick={handleToggleWatchlist}
-                      className={`flex items-center gap-2 px-5 py-3 rounded-lg font-bold transition-all ${
-                        inWatchlist
-                          ? "bg-green-600/20 text-green-300 hover:bg-green-600/30 border border-green-500/50"
-                          : "bg-slate-700 text-slate-300 hover:bg-slate-600"
-                      }`}
-                    >
-                      {inWatchlist ? (
-                        <>
-                          <Check size={20} />
-                          In List
-                        </>
-                      ) : (
-                        <>
-                          <Plus size={20} />
-                          Add List
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </div>
 
-              {/* Key Info Grid */}
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
-                {/* Rating */}
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-2 bg-yellow-500/20 px-4 py-2 rounded-lg">
-                    <Star className="text-yellow-400 fill-yellow-400" size={24} />
-                    <span className="text-2xl font-bold text-yellow-300">
-                      {movie.vote_average.toFixed(1)}
+                  <h1 className="mb-3 text-4xl font-black leading-tight text-white md:text-6xl">
+                    {movie.title}
+                  </h1>
+
+                  {movie.tagline ? (
+                    <p className="text-xl italic font-light text-blue-300 md:text-2xl">
+                      "{movie.tagline}"
+                    </p>
+                  ) : null}
+
+                  <div className="mt-5 flex flex-wrap items-center gap-4 text-slate-300">
+                    <span className="inline-flex items-center gap-2 rounded-full border border-amber-500/20 bg-amber-500/10 px-4 py-2">
+                      <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+                      <span className="font-semibold text-amber-300">{rating}</span>
+                    </span>
+
+                    <span className="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900/70 px-4 py-2">
+                      <Calendar className="h-4 w-4 text-blue-300" />
+                      {releaseDate}
+                    </span>
+
+                    <span className="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900/70 px-4 py-2">
+                      <Clock className="h-4 w-4 text-blue-300" />
+                      {runtimeString}
                     </span>
                   </div>
-                  <span className="text-sm text-slate-400">/10 Rating</span>
                 </div>
 
-                {/* Release Date */}
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-2 bg-blue-500/20 px-4 py-2 rounded-lg">
-                    <Calendar size={20} className="text-blue-400" />
-                    <span className="font-bold text-blue-300">{releaseYear}</span>
-                  </div>
-                  <span className="text-sm text-slate-400">Release Year</span>
-                </div>
+                <div className="flex flex-col gap-3 lg:items-end">
+                  <Button
+                    onClick={scrollToTrailer}
+                    variant="outline"
+                    className="border-slate-700 bg-slate-950/50 text-white hover:bg-slate-800 hover:text-white"
+                    disabled={!trailer}
+                  >
+                    <Play className="mr-2 h-4 w-4" />
+                    Watch Trailer
+                  </Button>
 
-                {/* Duration */}
-                {movie.runtime > 0 && (
-                  <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-2 bg-green-500/20 px-4 py-2 rounded-lg">
-                      <Clock size={20} className="text-green-400" />
-                      <span className="font-bold text-green-300">{runtimeString}</span>
-                    </div>
-                    <span className="text-sm text-slate-400">Duration</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Genres */}
-              {movie.genres && movie.genres.length > 0 && (
-                <div>
-                  <p className="text-xs font-bold text-slate-400 mb-3 uppercase tracking-widest">
-                    Genres
-                  </p>
-                  <div className="flex flex-wrap gap-2 items-center">
-                    {movie.genres.map((genre) => (
-                      <Badge
-                        key={genre.id}
-                        className="bg-indigo-600/40 text-indigo-200 border border-indigo-500/50 hover:bg-indigo-600/60 transition-colors"
-                      >
-                        {genre.name}
-                      </Badge>
-                    ))}
-                    
-                    {/* Hindi Dubbed Badge */}
-                    {isHindiDubbed(movie) && (
-                      <Badge className="bg-orange-600/40 text-orange-200 border border-orange-500/50 flex items-center gap-1">
-                        <span>🎙</span> Hindi Dubbed
-                      </Badge>
+                  <Button
+                    onClick={handleToggleWatchlist}
+                    className={`gap-2 ${
+                      inWatchlist
+                        ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                        : "bg-blue-600 text-white hover:bg-blue-700"
+                    }`}
+                  >
+                    {inWatchlist ? (
+                      <>
+                        <Check className="h-4 w-4" />
+                        In Watchlist
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="h-4 w-4" />
+                        Add to Watchlist
+                      </>
                     )}
-                  </div>
+                  </Button>
                 </div>
-              )}
-
-              {/* Overview */}
-              <div>
-                <p className="text-xs font-bold text-slate-400 mb-2 uppercase tracking-widest">
-                  Synopsis
-                </p>
-                <p className="text-slate-300 leading-relaxed text-base">
-                  {movie.overview || "No synopsis available."}
-                </p>
               </div>
+
+              <p className="max-w-4xl text-lg leading-8 text-slate-300">
+                {movie.overview || "No overview available."}
+              </p>
+
+              {movie.genres?.length ? (
+                <div className="flex flex-wrap gap-2">
+                  {movie.genres.map((genre) => (
+                    <Badge
+                      key={genre.id}
+                      className="rounded-full border border-slate-700 bg-slate-900/70 px-4 py-1.5 text-slate-200 hover:bg-slate-900/70"
+                    >
+                      {genre.name}
+                    </Badge>
+                  ))}
+                </div>
+              ) : null}
             </div>
           </div>
         </div>
       </div>
 
-      {/* ═══════════════════ MAIN CONTENT AREA ═══════════════════ */}
-      <div className="max-w-7xl mx-auto px-4 py-16 space-y-20">
-        {/* ──────────── TRAILER SECTION ──────────── */}
-        {trailer && (
-          <section>
-            <h2 className="text-4xl font-black text-white mb-8 flex items-center gap-3">
-              <span className="w-1.5 h-10 bg-gradient-to-b from-blue-500 to-indigo-600 rounded-full"></span>
+      <div className="mx-auto max-w-7xl space-y-20 px-4 py-16 md:px-6">
+        {trailer ? (
+          <section id="trailer">
+            <h2 className="mb-8 flex items-center gap-3 text-3xl font-black text-white md:text-4xl">
+              <span className="h-10 w-1.5 rounded-full bg-gradient-to-b from-blue-500 to-indigo-600" />
               Trailer
             </h2>
-            <div className="relative rounded-3xl overflow-hidden shadow-2xl bg-black aspect-video border border-slate-700">
+            <div className="relative aspect-video overflow-hidden rounded-3xl border border-slate-700 bg-black shadow-2xl">
               <iframe
-                className="w-full h-full"
+                className="h-full w-full"
                 src={`https://www.youtube.com/embed/${trailer.key}?autoplay=0&modestbranding=1&rel=0`}
                 title={`${movie.title} - ${trailer.name}`}
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -352,40 +313,42 @@ const MovieDetails = () => {
               />
             </div>
           </section>
-        )}
+        ) : null}
 
-        {/* ──────────── REVIEWS SECTION ──────────── */}
         <section>
-          <h2 className="text-4xl font-black text-white mb-8 flex items-center gap-3">
-            <span className="w-1.5 h-10 bg-gradient-to-b from-amber-500 to-orange-600 rounded-full"></span>
+          <h2 className="mb-8 flex items-center gap-3 text-3xl font-black text-white md:text-4xl">
+            <span className="h-10 w-1.5 rounded-full bg-gradient-to-b from-amber-500 to-orange-600" />
             Reviews
           </h2>
 
           {reviews.length > 0 ? (
             <div className="grid gap-6">
-              {reviews.map((review, idx) => (
+              {reviews.map((review, index) => (
                 <div
                   key={review.id}
-                  className="bg-gradient-to-br from-slate-800/60 to-slate-900/60 border border-slate-700/60 rounded-2xl p-6 hover:border-slate-600 transition-colors"
+                  className="rounded-2xl border border-slate-700/60 bg-gradient-to-br from-slate-800/60 to-slate-900/60 p-6 transition-colors hover:border-slate-600"
                 >
-                  <div className="flex items-start justify-between gap-4 mb-4">
+                  <div className="mb-4 flex items-start justify-between gap-4">
                     <div className="flex-1">
-                      <h3 className="font-bold text-lg text-white">
+                      <h3 className="text-lg font-bold text-white">
                         {review.author}
                       </h3>
-                      <p className="text-xs text-slate-500 mt-1">Review #{idx + 1}</p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Review #{index + 1}
+                      </p>
                     </div>
-                    {review.author_details?.rating && (
-                      <div className="flex items-center gap-1 bg-amber-500/20 px-3 py-1 rounded-full border border-amber-500/30">
-                        <Star size={16} className="text-amber-400 fill-amber-400" />
-                        <span className="text-amber-300 font-bold text-sm">
+
+                    {review.author_details?.rating ? (
+                      <div className="flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/20 px-3 py-1">
+                        <Star size={16} className="fill-amber-400 text-amber-400" />
+                        <span className="text-sm font-bold text-amber-300">
                           {review.author_details.rating.toFixed(1)}
                         </span>
                       </div>
-                    )}
+                    ) : null}
                   </div>
 
-                  <p className="text-slate-300 leading-relaxed">
+                  <p className="leading-relaxed text-slate-300">
                     {review.content.length > 200
                       ? `${review.content.substring(0, 200).trim()}...`
                       : review.content}
@@ -394,19 +357,18 @@ const MovieDetails = () => {
               ))}
             </div>
           ) : (
-            <div className="bg-gradient-to-br from-slate-800/40 to-slate-900/40 border border-slate-700/40 rounded-2xl p-12 text-center">
-              <Star className="h-12 w-12 text-slate-600 mx-auto mb-4" />
-              <p className="text-slate-400 text-lg font-medium">
+            <div className="rounded-2xl border border-slate-700/40 bg-gradient-to-br from-slate-800/40 to-slate-900/40 p-12 text-center">
+              <Star className="mx-auto mb-4 h-12 w-12 text-slate-600" />
+              <p className="text-lg font-medium text-slate-400">
                 No reviews available yet for this movie.
               </p>
-              <p className="text-slate-500 text-sm mt-2">
+              <p className="mt-2 text-sm text-slate-500">
                 Be the first to share your thoughts!
               </p>
             </div>
           )}
         </section>
 
-        {/* ──────────── RECOMMENDATIONS SECTION ──────────── */}
         <Recommendations movieId={id!} movieTitle={movie.title} />
       </div>
     </div>

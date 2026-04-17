@@ -1,71 +1,43 @@
-import { useState, useEffect } from "react";
-import { getMoviesByAge } from "@/api/tmdb";
+type AgeOption = "5+" | "7+" | "13+";
 
-interface AgeFilterButtonsProps {
-  onMoviesChange?: (movies: any[]) => void;
-  onAgeChange?: (age: "5+" | "7+" | "13+") => void;
+interface Props {
+  value: AgeOption;
+  onChange: (age: AgeOption) => void;
+  loading?: boolean;
 }
 
-const AgeFilterButtons = ({ onMoviesChange, onAgeChange }: AgeFilterButtonsProps) => {
-  const [selectedAge, setSelectedAge] = useState<"5+" | "7+" | "13+">("5+");
-  const [loading, setLoading] = useState(false);
+const options: Array<{ value: AgeOption; label: string; emoji: string }> = [
+  { value: "5+", label: "5+", emoji: "👶" },
+  { value: "7+", label: "7+", emoji: "🧒" },
+  { value: "13+", label: "13+", emoji: "🧑" },
+];
 
-  const ageOptions = [
-    { label: "👶 5+", value: "5+" as const },
-    { label: "🧒 7+", value: "7+" as const },
-    { label: "👨 13+", value: "13+" as const },
-  ];
-
-  const handleAgeChange = async (age: "5+" | "7+" | "13+") => {
-    setSelectedAge(age);
-    onAgeChange?.(age);
-    
-    if (onMoviesChange) {
-      setLoading(true);
-      try {
-        const movies = await getMoviesByAge(age);
-        onMoviesChange(movies);
-      } catch (error) {
-        console.error("Error fetching movies by age:", error);
-      } finally {
-        setLoading(false);
-      }
-    }
-  };
-
+const AgeFilterButtons = ({ value, onChange, loading = false }: Props) => {
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row gap-3">
-        {ageOptions.map((option) => (
+    <div className="flex flex-wrap items-center gap-3">
+      {options.map((option) => {
+        const isActive = value === option.value;
+
+        return (
           <button
             key={option.value}
-            onClick={() => handleAgeChange(option.value)}
+            onClick={() => onChange(option.value)}
             disabled={loading}
-            className={`px-6 py-2 rounded-lg font-semibold transition-all duration-200 ${
-              selectedAge === option.value
-                ? "bg-blue-600 text-white shadow-lg scale-105"
-                : "bg-slate-700 text-slate-200 hover:bg-slate-600"
-            } disabled:opacity-50 disabled:cursor-not-allowed`}
+            aria-pressed={isActive}
+            className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
+              isActive
+                ? "bg-blue-600 text-white shadow-lg shadow-blue-600/20"
+                : "bg-slate-700 text-slate-300 hover:bg-slate-600"
+            } ${loading ? "cursor-not-allowed opacity-70" : ""}`}
           >
-            {option.label}
+            {option.emoji} {option.label}
           </button>
-        ))}
-      </div>
+        );
+      })}
 
-      {loading && (
-        <div className="flex items-center gap-2 text-sm text-slate-400">
-          <div className="animate-spin rounded-full h-4 w-4 border-t-2 border-blue-500"></div>
-          <span>Loading movies...</span>
-        </div>
-      )}
-
-      {/* Info Badge */}
-      <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-3 text-sm text-blue-300">
-        <span className="font-semibold">Age {selectedAge} Content:</span>
-        {selectedAge === "5+" && " Pure animation & family movies"}
-        {selectedAge === "7+" && " Adventure, fantasy & family-friendly"}
-        {selectedAge === "13+" && " Broader kids-safe content"}
-      </div>
+      {loading ? (
+        <span className="ml-2 text-sm text-slate-400">Loading...</span>
+      ) : null}
     </div>
   );
 };
