@@ -1,10 +1,7 @@
 let token = "";
 
-const normalizeBaseUrl = (value: string) => value.replace(/\/+$/, "");
-
-const BACKEND_BASE_URL = normalizeBaseUrl(
-  import.meta.env.VITE_BACKEND_URL || "http://localhost:5000/api"
-);
+const configuredUrl = import.meta.env.VITE_BACKEND_URL?.trim().replace(/\/+$/, "") || "";
+export const BACKEND_BASE_URL = configuredUrl.endsWith("/api") ? configuredUrl : configuredUrl + "/api";
 
 export const setAuthToken = (t: string) => {
   token = t;
@@ -19,6 +16,7 @@ export const backendAPI = {
     try {
       const response = await fetch(`${BACKEND_BASE_URL}/auth/verify-token`, {
         method: "POST",
+        signal: AbortSignal.timeout(12_000),
         headers: {
           "Content-Type": "application/json",
         },

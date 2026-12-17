@@ -1,4 +1,4 @@
-import axios, { type AxiosInstance } from "axios";
+import { APIError } from "../middleware/errorHandler";
 
 export interface TMDBMovie {
   id: number;
@@ -11,6 +11,7 @@ export interface TMDBMovie {
   release_date?: string;
   genre_ids?: number[];
   original_language?: string;
+  adult?: boolean;
 }
 
 export interface TMDBMovieDetail extends TMDBMovie {
@@ -29,12 +30,11 @@ export interface TMDBResponse<T> {
 type TMDBParams = Record<string, string | number | boolean | undefined>;
 
 class TMDBService {
-  private readonly client: AxiosInstance;
   private readonly apiKey: string;
   private readonly baseURL = "https://api.themoviedb.org/3";
 
   constructor() {
-    this.apiKey = process.env.TMDB_API_KEY || process.env.VITE_TMDB_API_KEY || "";
+    this.apiKey = process.env.TMDB_API_KEY?.trim() || "";
 
     if (!this.apiKey) {
       console.warn(
@@ -42,31 +42,40 @@ class TMDBService {
       );
     }
 
-    this.client = axios.create({
-      baseURL: this.baseURL,
-    });
-  }
-
-  private withApiKey(params: TMDBParams = {}): TMDBParams {
-    if (!this.apiKey) return params;
-    return {
-      ...params,
-      api_key: this.apiKey,
-    };
   }
 
   private async request<T>(path: string, params: TMDBParams = {}): Promise<T> {
-    const response = await this.client.get<T>(path, {
-      params: this.withApiKey(params),
-    });
+    if (!this.apiKey) throw new APIError(503, "Movie service is not configured");
 
-    return response.data;
+    const url = new URL(this.baseURL + path);
+    url.searchParams.set("api_key", this.apiKey);
+    for (const [name, value] of Object.entries(params)) {
+      if (value !== undefined) url.searchParams.set(name, String(value));
+    }
+
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(8_000), redirect: "error" });
+      if (response.status === 404) throw new APIError(404, "Movie not found");
+      if (!response.ok) {
+        console.warn("TMDB HTTP status", response.status);
+        throw new APIError(502, "Movie service is temporarily unavailable");
+      }
+      return await response.json() as T;
+    } catch (error) {
+      if (error instanceof APIError) throw error;
+      if (error instanceof Error && error.name === "TimeoutError") {
+        throw new APIError(504, "Movie service timed out");
+      }
+      console.warn("TMDB connection or response failed");
+      throw new APIError(502, "Movie service is temporarily unavailable");
+    }
   }
 
   async getIndianKidsMovies(page = 1): Promise<TMDBResponse<TMDBMovie>> {
     return this.request<TMDBResponse<TMDBMovie>>("/discover/movie", {
       with_original_language: "hi",
       with_genres: "16,10751",
+      region: "IN",
       certification_country: "IN",
       "certification.lte": "U",
       sort_by: "popularity.desc",
@@ -88,9 +97,11 @@ class TMDBService {
   }
 
   async getMovieDetails(id: number): Promise<TMDBMovieDetail> {
-    return this.request<TMDBMovieDetail>(`/movie/${id}`, {
+    const movie = await this.request<TMDBMovieDetail>(`/movie/${id}`, {
       append_to_response: "videos,reviews,recommendations",
     });
+    if (movie.adult) throw new APIError(404, "Movie not found");
+    return movie;
   }
 
   async getRecommendations(id: number): Promise<TMDBResponse<TMDBMovie>> {
@@ -119,7 +130,7 @@ class TMDBService {
     } else if (age === "7+") {
       genreIds = "16,10751,12";
     } else if (age === "13+") {
-      genreIds = "16,10751,12,14";
+      genreIds = "16,10751,12,14,878";
     }
 
     return this.request<TMDBResponse<TMDBMovie>>("/discover/movie", {

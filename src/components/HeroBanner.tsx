@@ -71,12 +71,14 @@ const HeroBanner = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <Link
-                to={movie ? `/movie/${movie.id}` : "/"}
-                className="rounded-full bg-white px-5 py-3 text-sm font-semibold text-slate-950 transition-transform hover:scale-[1.02]"
-              >
-                View details
-              </Link>
+              {movie && (
+                <Link
+                  to={"/movie/" + movie.id}
+                  className="rounded-full bg-white px-5 py-3 text-sm font-semibold text-slate-950 transition-transform hover:scale-[1.02]"
+                >
+                  View details
+                </Link>
+              )}
               <Link
                 to="/watchlist"
                 className="rounded-full border border-white/20 bg-white/10 px-5 py-3 text-sm font-semibold text-white backdrop-blur transition-colors hover:bg-white/15"

@@ -4,9 +4,17 @@ import { cacheService, CACHE_KEYS } from "../services/cache";
 
 const router = Router();
 
+function parsePage(value: unknown): number | null {
+  if (value === undefined) return 1;
+  if (typeof value !== "string" || !/^\d{1,3}$/.test(value)) return null;
+  const page = Number(value);
+  return page >= 1 && page <= 500 ? page : null;
+}
+
 router.get("/kids-movies", async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const page = Math.max(1, Number(req.query.page) || 1);
+    const page = parsePage(req.query.page);
+    if (page === null) return res.status(400).json({ error: "Invalid page parameter" });
     const cacheKey = CACHE_KEYS.KIDS_MOVIES(page);
     const cached = cacheService.get(cacheKey);
 
@@ -25,7 +33,8 @@ router.get("/kids-movies", async (req: Request, res: Response, next: NextFunctio
 router.get("/movies-by-age", async (req: Request, res: Response, next: NextFunction) => {
   try {
     const age = (req.query.age as string) || "5+";
-    const page = Math.max(1, Number(req.query.page) || 1);
+    const page = parsePage(req.query.page);
+    if (page === null) return res.status(400).json({ error: "Invalid page parameter" });
 
     if (!["5+", "7+", "13+"].includes(age)) {
       return res.status(400).json({ error: "Invalid age parameter" });
@@ -48,11 +57,12 @@ router.get("/movies-by-age", async (req: Request, res: Response, next: NextFunct
 
 router.get("/search", async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const query = (req.query.q as string) || "";
-    const page = Math.max(1, Number(req.query.page) || 1);
+    const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    const page = parsePage(req.query.page);
+    if (page === null) return res.status(400).json({ error: "Invalid page parameter" });
 
-    if (!query.trim()) {
-      return res.status(400).json({ error: "Search query is required" });
+    if (!query || query.length > 120) {
+      return res.status(400).json({ error: "Search query must contain 1 to 120 characters" });
     }
 
     const cacheKey = CACHE_KEYS.SEARCH_RESULTS(query, page);
@@ -62,7 +72,11 @@ router.get("/search", async (req: Request, res: Response, next: NextFunction) =>
       return res.json(cached);
     }
 
-    const results = await tmdbService.searchMovies(query, page);
+    const movies = await tmdbService.searchMovies(query, page);
+    const results = {
+      ...movies,
+      results: movies.results.filter((movie) => !movie.adult && movie.genre_ids?.includes(10751)),
+    };
     cacheService.set(cacheKey, results, 1800);
     res.json(results);
   } catch (error) {
@@ -74,7 +88,7 @@ router.get("/movie/:id", async (req: Request, res: Response, next: NextFunction)
   try {
     const movieId = Number(req.params.id);
 
-    if (!Number.isFinite(movieId) || movieId <= 0) {
+    if (!Number.isSafeInteger(movieId) || movieId <= 0) {
       return res.status(400).json({ error: "Invalid movie ID" });
     }
 
@@ -98,9 +112,9 @@ router.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const movieId = Number(req.params.id);
-      const count = Math.max(1, Number(req.query.count) || 6);
+      const count = Math.min(20, Math.max(1, Math.floor(Number(req.query.count) || 6)));
 
-      if (!Number.isFinite(movieId) || movieId <= 0) {
+      if (!Number.isSafeInteger(movieId) || movieId <= 0) {
         return res.status(400).json({ error: "Invalid movie ID" });
       }
 
@@ -114,7 +128,9 @@ router.get(
       const recommendations = await tmdbService.getRecommendations(movieId);
       const limited = {
         ...recommendations,
-        results: (recommendations.results ?? []).slice(0, count),
+        results: (recommendations.results ?? [])
+          .filter((movie) => !movie.adult && movie.genre_ids?.includes(10751))
+          .slice(0, count),
       };
 
       cacheService.set(cacheKey, limited, 7200);

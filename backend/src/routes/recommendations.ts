@@ -69,7 +69,7 @@ router.get(
       const movieId = Number(req.params.movieId);
       const count = Math.max(1, Number(req.query.count) || 6);
 
-      if (!Number.isFinite(movieId) || movieId <= 0) {
+      if (!Number.isSafeInteger(movieId) || movieId <= 0) {
         return res.status(400).json({ error: "Invalid movie ID" });
       }
 
@@ -81,7 +81,7 @@ router.get(
       const similars = await tmdbService.getRecommendations(movieId);
       const scoredSimilar = recommendationEngine.findSimilar(
         movie,
-        similars.results ?? [],
+        (similars.results ?? []).filter((item) => !item.adult && item.genre_ids?.includes(10751)),
         count
       );
 
@@ -106,14 +106,18 @@ router.get("/batch", async (req: Request, res: Response, next: NextFunction) => 
     const movieIds = ids
       .split(",")
       .map((id) => Number(id.trim()))
-      .filter((id) => Number.isFinite(id) && id > 0);
+      .filter((id) => Number.isSafeInteger(id) && id > 0);
+    const uniqueIds = [...new Set(movieIds)];
+    if (uniqueIds.length > 10) {
+      return res.status(400).json({ error: "Provide at most 10 movie IDs" });
+    }
 
     if (movieIds.length === 0) {
       return res.status(400).json({ error: "At least one movie ID is required" });
     }
 
     const recommendations = await Promise.all(
-      movieIds.map(async (movieId) => {
+      uniqueIds.map(async (movieId) => {
         try {
           const movie = await tmdbService.getMovieDetails(movieId);
           if (!movie || !movie.id) {
@@ -127,7 +131,7 @@ router.get("/batch", async (req: Request, res: Response, next: NextFunction) => 
           const similars = await tmdbService.getRecommendations(movieId);
           const scoredSimilar = recommendationEngine.findSimilar(
             movie,
-            similars.results ?? [],
+            (similars.results ?? []).filter((item) => !item.adult && item.genre_ids?.includes(10751)),
             count
           );
 

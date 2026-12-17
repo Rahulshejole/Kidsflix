@@ -1,44 +1,41 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Search, Loader2 } from "lucide-react";
 import { searchKidsMovies, TmdbMovie } from "@/api/tmdb";
-import { debounce, getPosterUrl } from "@/lib/utils";
+import { getPosterUrl } from "@/lib/utils";
 
 const LiveSearchDropdown = () => {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<TmdbMovie[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  const performSearch = useMemo(
-    () =>
-      debounce(async (searchQuery: string) => {
-        if (!searchQuery.trim()) {
-          setResults([]);
-          setLoading(false);
-          return;
-        }
+  useEffect(() => {
+    const term = query.trim();
+    setResults([]);
+    setError(false);
+    setLoading(Boolean(term));
+    if (!term) return;
 
-        setLoading(true);
-        try {
-          const data = await searchKidsMovies(searchQuery);
-          setResults(data);
-        } catch (error) {
-          console.error("Search error:", error);
-          setResults([]);
-        } finally {
-          setLoading(false);
-        }
-      }, 300),
-    []
-  );
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const data = await searchKidsMovies(term, AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]));
+        if (!controller.signal.aborted) setResults(data);
+      } catch {
+        if (!controller.signal.aborted) setError(true);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, 300);
 
-  const handleSearch = (value: string) => {
-    setQuery(value);
-    setIsOpen(true);
-    performSearch(value);
-  };
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -73,7 +70,9 @@ const LiveSearchDropdown = () => {
           type="text"
           placeholder="Search kids movies..."
           value={query}
-          onChange={(e) => handleSearch(e.target.value)}
+          onChange={(e) => { setQuery(e.target.value); setIsOpen(true); }}
+          aria-label="Search kids movies"
+          maxLength={120}
           onFocus={() => setIsOpen(true)}
           className="w-full rounded-lg border border-slate-700 bg-slate-800 py-2.5 pl-10 pr-10 text-sm text-slate-100 placeholder-slate-500 transition-all focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
         />
@@ -129,7 +128,7 @@ const LiveSearchDropdown = () => {
           ) : query.trim() ? (
             <div className="px-4 py-8 text-center">
               <p className="text-sm text-slate-400">
-                No movies found for "{query}"
+                {error ? "Search is unavailable right now." : <>No movies found for "{query}"</>}
               </p>
             </div>
           ) : null}

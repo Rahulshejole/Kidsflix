@@ -13,29 +13,22 @@ const Index = () => {
   const [selectedAge, setSelectedAge] = useState<AgeOption>("5+");
   const [error, setError] = useState<string | null>(null);
 
-  const loadMovies = async (age: AgeOption) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await getMoviesByAge(age);
-      setMovies(data);
-    } catch (err) {
-      console.error("Error loading movies:", err);
-      setError("Failed to load movies.");
-      setMovies([]);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    loadMovies("5+");
-  }, []);
+    let active = true;
+    setLoading(true);
+    setError(null);
 
-  const handleAgeChange = (age: AgeOption) => {
-    setSelectedAge(age);
-    void loadMovies(age);
-  };
+    getMoviesByAge(selectedAge)
+      .then((data) => { if (active) setMovies(data); })
+      .catch(() => {
+        if (active) setError("Movie listings are unavailable right now.");
+      })
+      .finally(() => { if (active) setLoading(false); });
+
+    return () => { active = false; };
+  }, [selectedAge, attempt]);
 
   return (
     <div className="min-h-screen bg-slate-950 text-white">
@@ -46,13 +39,13 @@ const Index = () => {
         <div>
           <h2 className="text-3xl font-bold">Content for Kids</h2>
           <p className="mt-2 text-slate-400">
-            Browse safe and fun movies by age group.
+            Browse family movies by age group.
           </p>
         </div>
 
         <AgeFilterButtons
           value={selectedAge}
-          onChange={handleAgeChange}
+          onChange={setSelectedAge}
           loading={loading}
         />
 
@@ -65,7 +58,10 @@ const Index = () => {
         {loading ? (
           <p className="text-slate-300">Loading movies...</p>
         ) : error ? (
-          <p className="text-red-400">{error}</p>
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-red-300">
+            <p>{error}</p>
+            <button type="button" className="underline" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
+          </div>
         ) : movies.length > 0 ? (
           <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
             {movies.map((movie) => (

@@ -24,13 +24,13 @@ export default function AuthPage() {
 
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, signup, login, error: authError, clearError } = useAuth();
+  const { user, signup, login, loginWithGoogle, available, error: authError, clearError } = useAuth();
 
+  const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
+  const returnPath = from?.startsWith("/") && !from.startsWith("//") ? from : "/";
   useEffect(() => {
-    if (user) {
-      navigate("/");
-    }
-  }, [user, navigate]);
+    if (user) navigate(returnPath, { replace: true });
+  }, [user, navigate, returnPath]);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -66,8 +66,6 @@ export default function AuthPage() {
         await login(email, password);
       }
 
-      const from = (location.state as any)?.from?.pathname || "/";
-      navigate(from);
     } catch (err: any) {
       setLocalError(err.message || "An error occurred.");
     } finally {
@@ -75,7 +73,19 @@ export default function AuthPage() {
     }
   };
 
-  const displayError = localError || authError;
+  const handleGoogleLogin = async () => {
+    setLocalError("");
+    setSubmitting(true);
+    try {
+      await loginWithGoogle();
+    } catch (error) {
+      setLocalError(error instanceof Error ? error.message : "Google sign-in failed.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const displayError = localError || authError || (!available ? "Sign-in is unavailable until Firebase is configured." : "");
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 p-4">
@@ -129,7 +139,7 @@ export default function AuthPage() {
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     className="border-slate-600 bg-slate-700 pl-10 text-white placeholder-slate-500"
-                    disabled={submitting}
+                    disabled={submitting || !available}
                   />
                 </div>
               </div>
@@ -145,7 +155,7 @@ export default function AuthPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="border-slate-600 bg-slate-700 pl-10 text-white placeholder-slate-500"
-                  disabled={submitting}
+                  disabled={submitting || !available}
                 />
               </div>
             </div>
@@ -162,7 +172,7 @@ export default function AuthPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="border-slate-600 bg-slate-700 pl-10 text-white placeholder-slate-500"
-                  disabled={submitting}
+                  disabled={submitting || !available}
                 />
               </div>
             </div>
@@ -180,7 +190,7 @@ export default function AuthPage() {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     className="border-slate-600 bg-slate-700 pl-10 text-white placeholder-slate-500"
-                    disabled={submitting}
+                    disabled={submitting || !available}
                   />
                 </div>
               </div>
@@ -189,7 +199,7 @@ export default function AuthPage() {
             <Button
               type="submit"
               className="w-full bg-gradient-to-r from-blue-600 to-purple-600 py-2 font-semibold text-white hover:from-blue-700 hover:to-purple-700"
-              disabled={submitting}
+              disabled={submitting || !available}
             >
               {submitting ? (
                 <>
@@ -204,6 +214,16 @@ export default function AuthPage() {
             </Button>
           </form>
 
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-4 w-full border-slate-600 bg-slate-700 text-white"
+            onClick={handleGoogleLogin}
+            disabled={submitting || !available}
+          >
+            Continue with Google
+          </Button>
+
           <div className="mt-6 text-center">
             <p className="text-sm text-slate-400">
               {isSignup ? "Already have an account?" : "Don't have an account?"}{" "}
@@ -214,7 +234,7 @@ export default function AuthPage() {
                   clearError();
                 }}
                 className="font-semibold text-blue-400 transition-colors hover:text-blue-300"
-                disabled={submitting}
+                disabled={submitting || !available}
               >
                 {isSignup ? "Sign In" : "Sign Up"}
               </button>

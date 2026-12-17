@@ -20,6 +20,7 @@ import { MovieDetailsSkeleton } from "@/components/Skeletons";
 import { useApp } from "@/context/AppContext";
 import {
   getMovieDetailsTMDB,
+  MovieApiError,
   getMovieTrailerTMDB,
   getMovieReviewsTMDB,
   type TmdbMovie,
@@ -39,6 +40,7 @@ const MovieDetails = () => {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
     const fetchData = async () => {
       if (!id) {
         setError("Invalid movie ID.");
@@ -50,31 +52,24 @@ const MovieDetails = () => {
         setLoading(true);
         setError(null);
 
-        const [movieData, trailerData, reviewsData] = await Promise.all([
-          getMovieDetailsTMDB(id),
-          getMovieTrailerTMDB(id),
-          getMovieReviewsTMDB(id),
-        ]);
-
-        if (!movieData || !movieData.title) {
-          setMovie(null);
-          setError("Movie not found.");
-          return;
-        }
-
+        const movieData = await getMovieDetailsTMDB(id);
+        if (!active) return;
         setMovie(movieData);
-        setTrailer(trailerData);
-        setReviews(reviewsData);
+        setTrailer(getMovieTrailerTMDB(movieData));
+        setReviews(getMovieReviewsTMDB(movieData));
       } catch (err) {
-        console.error("Error fetching movie data:", err);
-        setError("Failed to load movie details.");
+        if (!active) return;
+        setError(err instanceof MovieApiError && err.status === 404
+          ? "Movie not found."
+          : "Failed to load movie details.");
         setMovie(null);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     void fetchData();
+    return () => { active = false; };
   }, [id]);
 
   if (loading) {
@@ -306,7 +301,7 @@ const MovieDetails = () => {
             <div className="relative aspect-video overflow-hidden rounded-3xl border border-slate-700 bg-black shadow-2xl">
               <iframe
                 className="h-full w-full"
-                src={`https://www.youtube.com/embed/${trailer.key}?autoplay=0&modestbranding=1&rel=0`}
+                src={`https://www.youtube-nocookie.com/embed/${trailer.key}?autoplay=0&modestbranding=1&rel=0`}
                 title={`${movie.title} - ${trailer.name}`}
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen

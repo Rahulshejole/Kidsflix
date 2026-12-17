@@ -10,7 +10,7 @@ const initializeFirebaseAdmin = () => {
     return;
   }
 
-  if (!process.env.FIREBASE_SERVICE_ACCOUNT_KEY) {
+  if (!process.env.FIREBASE_SERVICE_ACCOUNT_KEY?.trim()) {
     console.warn(
       "Firebase Admin initialization skipped: FIREBASE_SERVICE_ACCOUNT_KEY is missing"
     );
@@ -25,9 +25,9 @@ const initializeFirebaseAdmin = () => {
       projectId: process.env.FIREBASE_PROJECT_ID,
     });
     adminReady = true;
-  } catch (error) {
+  } catch {
     adminReady = false;
-    console.warn("Firebase Admin initialization skipped or failed:", error);
+    console.warn("Firebase Admin configuration is invalid");
   }
 };
 
@@ -60,8 +60,9 @@ router.post("/verify-token", async (req: Request, res: Response, next: NextFunct
       email: decodedToken.email,
       name: decodedToken.name,
     });
-  } catch (error: any) {
-    if (error?.code === "auth/argument-error" || error?.code === "auth/id-token-expired") {
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    if (code === "auth/argument-error" || code === "auth/id-token-expired" || code === "auth/invalid-id-token") {
       return res.status(401).json({ error: "Invalid or expired token" });
     }
 
@@ -90,8 +91,9 @@ router.get("/profile", async (req: Request, res: Response, next: NextFunction) =
       photoURL: user.photoURL,
       createdAt: user.metadata.creationTime,
     });
-  } catch (error: any) {
-    if (error?.code === "auth/argument-error" || error?.code === "auth/id-token-expired") {
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    if (code === "auth/argument-error" || code === "auth/id-token-expired" || code === "auth/invalid-id-token") {
       return res.status(401).json({ error: "Invalid or expired token" });
     }
 
@@ -117,7 +119,7 @@ router.put("/profile", async (req: Request, res: Response, next: NextFunction) =
       photoURL?: string;
     };
 
-    const updates: admin.UpdateRequest = {};
+    const updates: admin.auth.UpdateRequest = {};
 
     if (typeof displayName === "string") {
       updates.displayName = displayName;
@@ -140,8 +142,9 @@ router.put("/profile", async (req: Request, res: Response, next: NextFunction) =
       displayName: updatedUser.displayName,
       photoURL: updatedUser.photoURL,
     });
-  } catch (error: any) {
-    if (error?.code === "auth/argument-error" || error?.code === "auth/id-token-expired") {
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    if (code === "auth/argument-error" || code === "auth/id-token-expired" || code === "auth/invalid-id-token") {
       return res.status(401).json({ error: "Invalid or expired token" });
     }
 

@@ -1,37 +1,28 @@
-import { Request, Response, NextFunction } from 'express';
+import type { ErrorRequestHandler } from "express";
 
-class APIError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    public code?: string
-  ) {
+export class APIError extends Error {
+  constructor(readonly status: number, message: string) {
     super(message);
-    this.name = 'APIError';
   }
 }
 
-export const errorHandler = (
-  err: Error | APIError,
-  req: Request,
-  res: Response,
-  next: NextFunction
-) => {
-  console.error('Error:', err);
-
-  if (err instanceof APIError) {
-    return res.status(err.status).json({
-      error: err.message,
-      code: err.code,
-      status: err.status,
-    });
+export const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
+  if (res.headersSent) {
+    next(error);
+    return;
   }
 
-  // Default error
-  res.status(500).json({
-    error: err.message || 'Internal Server Error',
-    status: 500,
-  });
-};
+  if (error instanceof APIError) {
+    res.status(error.status).json({ error: error.message });
+    return;
+  }
 
-export { APIError };
+  if (error?.type === "entity.parse.failed" || error?.type === "entity.too.large") {
+    const status = error.type === "entity.too.large" ? 413 : 400;
+    res.status(status).json({ error: status === 413 ? "Request body too large" : "Invalid JSON" });
+    return;
+  }
+
+  console.error("Unexpected API error");
+  res.status(500).json({ error: "Internal server error" });
+};

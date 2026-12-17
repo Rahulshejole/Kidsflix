@@ -16,6 +16,7 @@ class CacheService {
   }
 
   set<T>(key: string, value: T, ttl?: number): boolean {
+    if (this.cache.getStats().keys >= 2000) return false;
     return ttl ? this.cache.set(key, value, ttl) : this.cache.set(key, value);
   }
 
