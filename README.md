@@ -6,7 +6,7 @@
 ![Firebase](https://img.shields.io/badge/Firebase-Authentication-DD2C00?logo=firebase&logoColor=white)
 ![TMDB](https://img.shields.io/badge/TMDB-Movie%20Data-01B4E4)
 
-**Find a family movie for your next movie night.** KidsFlix Hub brings movie search, trailers, reviews, and a personal watchlist into one place. Built by [Rahul Namdeo Shejole](https://github.com/Rahulshejole) as an MCA semester project.
+**Find a family movie for your next movie night.** KidsFlix Hub brings movie search, trailers, reviews, and a personal watchlist into one place. Built by [Rahul Shejole](https://github.com/Rahulshejole) as an MCA semester project.
 
 ## ✨ Key Features
 
