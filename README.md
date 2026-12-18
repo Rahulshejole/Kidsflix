@@ -1,4 +1,4 @@
-# 🎬 KidsFlix Hub
+# 🎬 KidFlix Hub
 
 **[▶ Open the live KidsFlix website](https://kidsflix-hub.onrender.com/)**
 
