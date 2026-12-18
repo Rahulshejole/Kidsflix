@@ -1,5 +1,7 @@
 # 🎬 KidsFlix Hub
 
+**[▶ Open the live KidsFlix website](https://kidsflix-hub.onrender.com/)**
+
 ![React](https://img.shields.io/badge/React-18-149ECA?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-24-339933?logo=nodedotjs&logoColor=white)
